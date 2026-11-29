@@ -44,8 +44,12 @@ export const trainTypes = pick(
   import.meta.glob<TrainType[]>("../vendor/mini-tokyo-3d/data/train-types.json", { eager: true, import: "default" }),
 );
 
-const timetableFiles = import.meta.glob<Timetable[]>("../vendor/mini-tokyo-3d/data/train-timetables/*.json", {
+// 時刻表は大きいので JS のモジュールにせず、そのままのファイルとして出力して fetch で読む
+// (JS として束ねると、ビルドで全時刻表を解析するので時間とメモリを食う)
+const timetableFiles = import.meta.glob<string>("../vendor/mini-tokyo-3d/data/train-timetables/*.json", {
+  query: "?url",
   import: "default",
+  eager: true,
 });
 
 /** 路線ID → 時刻表ファイルのパス (例: "JR-East.Yamanote" → ".../jreast-yamanote.json") */
@@ -55,9 +59,21 @@ const timetablePath = (railwayId: string) =>
 /** 時刻表ファイルを置いている路線か */
 export const hasTimetable = (railwayId: string) => timetablePath(railwayId) in timetableFiles;
 
-/** 上流に時刻表のない路線は undefined */
+const loadedTimetables = new Map<string, Promise<Timetable[]>>();
+
+/** 上流に時刻表のない路線は undefined。同じ路線は一度だけ読む */
 export async function loadTimetables(railwayId: string): Promise<Timetable[] | undefined> {
-  return timetableFiles[timetablePath(railwayId)]?.();
+  const url = timetableFiles[timetablePath(railwayId)];
+  if (!url) return undefined;
+  let p = loadedTimetables.get(url);
+  if (!p) {
+    p = fetch(url).then((r) => {
+      if (!r.ok) throw new Error(`${url}: ${r.status}`);
+      return r.json();
+    });
+    loadedTimetables.set(url, p);
+  }
+  return p;
 }
 
 export const titleOf = (t: Title, lang: Lang = "ja") => t[lang] ?? t.en ?? "";
