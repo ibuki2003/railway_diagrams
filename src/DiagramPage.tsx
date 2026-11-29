@@ -17,7 +17,7 @@ import {
   headingOf,
 } from "./model";
 import { type Calendar } from "./mt3d";
-import type { PageSpec } from "./spec";
+import { type PageSpec, reversedPath } from "./spec";
 import { TrainPanel } from "./TrainPanel";
 
 export interface TrainRef {
@@ -197,6 +197,11 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
           <a href="./">Railway Diagrams</a>
         </h1>
         {diagrams && <span className="page-title">{diagrams.map((d) => d.title).join(" / ")}</span>}
+        {spec.kind === "section" && (
+          <a className="swap" href={reversedPath(spec.legs)} title="上下を入れ換える (逆向きの区間図を開く)">
+            ⇅
+          </a>
+        )}
         <div className="calendar">
           {(["Weekday", "SaturdayHoliday"] as const).map((c) => (
             <label key={c}>

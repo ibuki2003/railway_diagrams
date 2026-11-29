@@ -44,6 +44,18 @@ const directionIndex = index(
   railDirections.flatMap((d): [string, string][] => [d.id, d.title.ja ?? "", d.title.en ?? ""].map((n) => [n, d.id])),
 );
 
+/** 方向の対 (上り ↔ 下り、外回り ↔ 内回りなど)。路線の駅順の 2 方向から集める */
+const oppositeDirection = new Map(
+  railways.flatMap((r) =>
+    r.ascending && r.descending
+      ? [
+          [r.ascending, r.descending],
+          [r.descending, r.ascending],
+        ]
+      : [],
+  ),
+);
+
 const lookupRailways = (name: string) => [...(railwayIndex.get(normalize(name)) ?? [])];
 
 function lookupStation(name: string, railwayIds?: string[]): string | undefined {
@@ -96,6 +108,19 @@ export const formatPath = (points: Waypoint[]) =>
       ].join("_"),
     )
     .join("-")}`;
+
+/** 区間図を逆向き (到着駅から出発駅へ) に見る指定 */
+export function reversedPath(legs: Leg[]): string {
+  const back = [...legs].reverse();
+  return formatPath([
+    ...back.map((l) => ({
+      group: l.to,
+      railways: l.railways,
+      directions: l.directions?.map((d) => oppositeDirection.get(d) ?? d),
+    })),
+    { group: legs[0].from },
+  ]);
+}
 
 export function parseSpec(params: URLSearchParams): PageSpec {
   const line = params.get("line");
