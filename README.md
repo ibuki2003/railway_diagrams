@@ -128,6 +128,8 @@ pnpm update-data                        # 上流の最新に追従 (submodule �
 
 路線図の乗換先だけは、駅を通る全路線の時刻表を読むと大きすぎる (山手線で約 70MB) ので、
 乗換グループごと・曜日ごとの発車一覧 (`departures/<曜日>/<乗換グループのキー>.json`) を前処理で作る
-(`plugins/departures.ts`)。上流のデータから毎回作るのでリポジトリには置かず、submodule を進めれば追従する。
-dev サーバーでは要求されたときに返し (初回は全時刻表の読み込みで数秒かかる)、`pnpm build` では `dist/departures/` に出力する。
+(`plugins/departures.ts`)。上流のデータから作るのでリポジトリには置かず、submodule を進めれば追従する。
+作った一覧は `node_modules/.cache/departures/` に置き、入力 (時刻表・駅グループのデータと前処理のコード) の
+サイズ・更新時刻が変わらない限り作り直さない。
+dev サーバーではそこから返し (作り直すときは全時刻表の読み込みで数秒かかる)、`pnpm build` では `dist/departures/` にハードリンクする。
 配信では JSON を gzip などで圧縮する前提 (重複が多く 1/15 程度になる)。
