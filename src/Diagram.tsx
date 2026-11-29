@@ -21,7 +21,8 @@ export interface Marker {
 }
 
 export const PAD_TOP = 22;
-export const PAD_BOTTOM = 10;
+/** 最下段の駅の下に出す乗換路線の札 (駅の中心から 17px) や、下側の時刻ラベル (約 15px) が収まる余白 */
+export const PAD_BOTTOM = 20;
 /** 駅名の帯の幅の目安。ここに掛かるラベルは駅名と重なるので出さない */
 const STATION_NAME_WIDTH = 60;
 /** 停車の段 (Stop.lane) 1 つあたりのずれ (px) */
