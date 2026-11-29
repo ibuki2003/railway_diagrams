@@ -177,11 +177,13 @@ export function DiagramView(p: Props) {
         </g>
       ))}
 
-      {/* (分, km) → 画面。x = (分 - t0 - km × shear) × pxPerMin */}
-      <g transform={`matrix(${view.pxPerMin} 0 ${-shear * view.pxPerMin} ${pxPerKm} ${x(0)} ${PAD_TOP})`}>
+      {/* (せん断した分, km) → 画面。せん断は線の座標に織り込み、ここでは拡大縮小と平行移動だけにする
+          (斜めの成分を含む変換は、ブラウザによっては描画が遅い) */}
+      <g transform={`translate(${x(0)} ${PAD_TOP}) scale(${view.pxPerMin} ${pxPerKm})`}>
         <Trains
           diagram={diagram}
           laneKm={LANE_PX / pxPerKm}
+          shear={shear}
           focused={p.focused}
           selected={p.selected}
           highlighted={p.highlighted}
@@ -441,6 +443,8 @@ interface TrainsProps {
   diagram: Diagram;
   /** 停車の段 1 つぶんのずれ (km 単位) */
   laneKm: number;
+  /** 時間軸のせん断 (分/km) */
+  shear: number;
   focused: boolean;
   selected?: Train;
   highlighted: Set<Train>;
@@ -448,17 +452,21 @@ interface TrainsProps {
   onSelect: TrainHandler;
 }
 
-/** 列車の線。座標は (分, km) のまま描き、拡大縮小は親の transform に任せる */
+/** 列車の線。座標は (分 - km × shear, km) で描き、拡大縮小と平行移動は親の transform に任せる */
 const Trains = memo(function Trains({
   diagram,
   laneKm,
+  shear,
   focused,
   selected,
   highlighted,
   onHover,
   onSelect,
 }: TrainsProps) {
-  const paths = useMemo(() => diagram.trains.map((t) => trainPaths(diagram, t, laneKm)), [diagram, laneKm]);
+  const paths = useMemo(
+    () => diagram.trains.map((t) => trainPaths(diagram, t, laneKm, shear)),
+    [diagram, laneKm, shear],
+  );
   return (
     <g className={focused ? "trains focused" : "trains"}>
       {paths.map((segs, i) => {
@@ -491,11 +499,13 @@ const Trains = memo(function Trains({
 });
 
 /** 種別が変わるところで線を分け、色を変える */
-function trainPaths(diagram: Diagram, train: Train, laneKm: number) {
-  // 停車の線分 (着〜発)。段の分だけ駅の行からずらす
+function trainPaths(diagram: Diagram, train: Train, laneKm: number, shear: number) {
+  // 停車の線分 (着〜発)。段の分だけ駅の行からずらす (せん断は段によらず駅の行の位置で決める)
   const pts = (s: Stop) => {
-    const km = diagram.rows[s.row].km + (laneOffset(s.lane) / LANE_PX) * laneKm;
-    return `${arrOf(s)},${km} ${depOf(s)},${km}`;
+    const rowKm = diagram.rows[s.row].km;
+    const km = rowKm + (laneOffset(s.lane) / LANE_PX) * laneKm;
+    const dt = rowKm * shear;
+    return `${arrOf(s) - dt},${km} ${depOf(s) - dt},${km}`;
   };
   const legs: { d: string; color: string }[] = [];
   let all = "";
