@@ -578,7 +578,11 @@ function setTransfers(rows: Row[], main: Set<string>) {
   for (const r of rows) r.transfers = railwaysAtGroup(r.transferKey).filter((id) => !main.has(id));
 }
 
-/** 停車駅の列を、間の通過駅も含めた駅の並びに広げる */
+/**
+ * 停車駅の列を、間の通過駅も含めた駅の並びに広げる。
+ * 環状線 (駅の並びの最初と最後が同じ駅) では、隣り合う停車駅の間を短い向きで結ぶ。
+ * 起点の駅 (山手線の大崎など) をまたぐこともある
+ */
 function routeStations(stops: ChainStop[]): string[] {
   const out = [stops[0].station];
   for (let k = 0; k + 1 < stops.length; k++) {
@@ -591,7 +595,19 @@ function routeStations(stops: ChainStop[]): string[] {
       continue;
     }
     const between = i < j ? list.slice(i + 1, j + 1) : list.slice(j, i).reverse();
-    out.push(...between);
+    const n = list.length - 1;
+    if (n > 1 && groups[0] === groups[n] && between.length > n / 2) {
+      // 反対の向きに、起点をまたいで回る (最後の要素は起点と同じ駅なので除いた円環で数える)
+      const step = i < j ? -1 : 1;
+      const around: string[] = [];
+      for (let x = i; x !== j;) {
+        x = (x + step + n) % n;
+        around.push(list[x]);
+      }
+      out.push(...around);
+    } else {
+      out.push(...between);
+    }
   }
   return out;
 }
