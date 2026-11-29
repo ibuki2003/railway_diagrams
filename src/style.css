@@ -133,10 +133,6 @@ header h1 a {
 .row {
   stroke: #e4e4e4;
 }
-.row.transfer {
-  stroke: #b9c8e8;
-  stroke-width: 2;
-}
 /* 図に重ねる文字は白縁で線から浮かせる */
 .station-names text,
 .labels text {
@@ -146,9 +142,28 @@ header h1 a {
   stroke-linejoin: round;
   pointer-events: none;
 }
-.station-names text.transfer {
+.station-names .transfer-icon rect {
+  stroke: #fff;
+  stroke-width: 0.5;
+}
+.station-names .transfer-icon text {
+  font-size: 8px;
   font-weight: bold;
-  fill: #2a4a9a;
+  fill: #fff;
+  stroke: none;
+  text-anchor: middle;
+}
+/* 駅名と札を囲む当たり判定。見た目はなし */
+.station-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+.station-names .station-tooltip rect {
+  fill: rgba(40, 40, 40, 0.9);
+}
+.station-names .station-tooltip text {
+  fill: #fff;
+  stroke: none;
 }
 .labels text {
   font-weight: bold;
@@ -324,36 +339,94 @@ header h1 a {
 .train-panel .name {
   font-weight: bold;
 }
-.connection {
-  display: block;
-  min-height: 28px;
+/* 乗換先の表。列幅を固定して、駅をまたいでも列がそろうようにする */
+.connections {
   width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 2px 0 4px;
+}
+.connections col.time {
+  width: 3.2em;
+}
+.connections col.wait {
+  width: 2.6em;
+}
+.connections col.type {
+  width: 6.5em;
+}
+.connections th {
   text-align: left;
-  border: none;
-  background: none;
-  padding: 1px 0 1px 12px;
-  font: inherit;
-  cursor: pointer;
-  color: #333;
+  font-weight: normal;
+  padding: 4px 0 1px;
+  color: #555;
 }
-.connection:hover {
-  background: #f3f6fc;
-}
-.connection small {
+.connections th small {
   color: #888;
+}
+.connections td {
+  padding: 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.connections td:first-child {
+  padding-left: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.connections .wait {
+  color: #888;
+  font-variant-numeric: tabular-nums;
+}
+.connection {
+  cursor: pointer;
+}
+.connection:hover,
+.journey .ride:hover {
+  background: #f3f6fc;
 }
 .journeys h4 {
   margin: 12px 0 4px;
   font-size: 13px;
 }
 .journey {
-  padding: 3px 0;
-  border-bottom: 1px solid #f0f0f0;
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin-bottom: 10px;
 }
-.journey .kinds {
+.journey col.time {
+  width: 3.6em;
+}
+.journey th {
+  text-align: left;
+  padding: 3px 0;
+}
+.journey th small {
+  font-weight: normal;
+  color: #888;
+}
+.journey td {
+  padding: 2px 4px 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.journey .station td:last-child {
   font-weight: bold;
 }
-.journey .kinds small {
-  font-weight: normal;
+/* 乗る列車の行は、種別の色の縦線で駅と駅をつなぐ */
+.journey .ride {
+  cursor: pointer;
+  color: #333;
+}
+.journey .ride td:last-child {
+  border-left: 4px solid;
+  padding-left: 8px;
+}
+.journey .ride .duration {
+  text-align: right;
+  padding-right: 10px;
   color: #888;
 }

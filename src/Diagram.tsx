@@ -1,6 +1,7 @@
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { formatTime, typeColor } from "./format";
-import { type Diagram, type EndKind, type Stop, type Train, arrOf, depOf } from "./model";
+import { type Diagram, type EndKind, type Stop, type Train, arrOf, depOf, railwayName } from "./model";
+import { railwayById } from "./mt3d";
 
 export interface View {
   /** 左端の時刻 (分) */
@@ -41,8 +42,6 @@ interface Props {
   pxPerKm: number;
   view: View;
   cursor?: number;
-  /** 他の系統と乗り換えられる駅の transferKey */
-  transferKeys: Set<string>;
   /** どこかで列車が選択されているか (選択中は他の列車を薄くする) */
   focused: boolean;
   selected?: Train;
@@ -129,14 +128,7 @@ export function DiagramView(p: Props) {
   return (
     <svg className="diagram" width={width} height={height}>
       {diagram.rows.map((r, i) => (
-        <line
-          key={i}
-          className={p.transferKeys.has(r.transferKey) ? "row transfer" : "row"}
-          x1={0}
-          x2={width}
-          y1={y(r.km)}
-          y2={y(r.km)}
-        />
+        <line key={i} className="row" x1={0} x2={width} y1={y(r.km)} y2={y(r.km)} />
       ))}
 
       {ticks.map((t) => (
@@ -191,21 +183,131 @@ export function DiagramView(p: Props) {
       )}
 
       {/* 駅名は横に動かしても左端に残るよう、最前面に重ねる */}
-      <g className="station-names">
-        {diagram.rows.map((r, i) => (
-          <text
-            key={i}
-            className={p.transferKeys.has(r.transferKey) ? "transfer" : undefined}
-            x={4}
-            y={y(r.km)}
-            dy="0.35em"
-          >
+      <StationNames diagram={diagram} y={y} width={width} />
+    </svg>
+  );
+}
+
+/** 乗換路線の札の大きさ (px) と、駅名の中心から札の上端までの距離 */
+const ICON_SIZE = 11;
+const ICON_GAP = 1;
+const ICON_TOP = 6;
+
+interface TransferIcon {
+  color: string;
+  /** 札に書く文字 (路線名の 1 文字目) */
+  char: string;
+  names: string[];
+}
+
+/** 乗り換えられる路線の札。色と文字が同じ路線は 1 枚にまとめる */
+function transferIcons(railways: string[]): TransferIcon[] {
+  const m = new Map<string, TransferIcon>();
+  for (const id of railways) {
+    const name = railwayName(id);
+    const color = railwayById.get(id)?.color ?? "#888";
+    const char = [...name][0] ?? "";
+    const icon = m.get(color + char) ?? { color, char, names: [] };
+    icon.names.push(name);
+    m.set(color + char, icon);
+  }
+  return [...m.values()];
+}
+
+/** 文字列を、max px に収まるよう「・」の区切りで折り返す */
+function wrapNames(names: string[], max: number): string[] {
+  const lines: string[] = [];
+  for (const n of names) {
+    const last = lines.at(-1);
+    if (last !== undefined && textWidth(`${last}・${n}`) <= max) lines[lines.length - 1] = `${last}・${n}`;
+    else lines.push(n);
+  }
+  return lines;
+}
+
+const TIP_LINE = 15;
+
+/**
+ * 駅名と、その下に乗り換えられる路線の札。
+ * 駅名と札を囲む範囲にカーソルを乗せると、乗換路線の名前を出す。
+ * タップでは指を離しても残し、他の場所をタップしたら消す
+ */
+function StationNames({ diagram, y, width }: { diagram: Diagram; y: (km: number) => number; width: number }) {
+  const [hover, setHover] = useState<number>();
+  useEffect(() => {
+    if (hover === undefined) return;
+    const clear = (e: PointerEvent) => {
+      if ((e.target as Element).closest?.(`[data-station-hit="${hover}"]`)) return;
+      setHover(undefined);
+    };
+    document.addEventListener("pointerdown", clear, true);
+    return () => document.removeEventListener("pointerdown", clear, true);
+  }, [hover]);
+  const items = diagram.rows.map((r) => {
+    const icons = transferIcons(r.transfers);
+    const cy = y(r.km);
+    const nameWidth = textWidth(r.name) + (r.note ? textWidth(` (${r.note})`) * (9 / 11) : 0);
+    const iconsWidth = icons.length * (ICON_SIZE + ICON_GAP);
+    return { r, icons, cy, width: Math.max(nameWidth, iconsWidth) };
+  });
+  const tip = hover !== undefined ? items[hover] : undefined;
+  const tipLines = tip
+    ? wrapNames(
+        tip.icons.flatMap((i) => i.names),
+        width - 24,
+      )
+    : [];
+  // 図の下端からはみ出すなら駅名の上に出す
+  const tipHeight = tipLines.length * TIP_LINE + 4;
+  const bottom = y(diagram.rows.at(-1)!.km) + PAD_BOTTOM;
+  const below = tip ? tip.cy + ICON_TOP + ICON_SIZE + 4 : 0;
+  const tipY = below + tipHeight <= bottom || !tip ? below : Math.max(0, tip.cy - 10 - tipHeight);
+  return (
+    <g className="station-names">
+      {items.map(({ r, icons, cy, width }, i) => (
+        <g key={i}>
+          <text x={4} y={cy} dy="0.35em">
             {r.name}
             {r.note && <tspan className="note"> ({r.note})</tspan>}
           </text>
-        ))}
-      </g>
-    </svg>
+          {icons.map((icon, k) => {
+            const ix = 4 + k * (ICON_SIZE + ICON_GAP);
+            return (
+              <g key={k} className="transfer-icon">
+                <rect x={ix} y={cy + ICON_TOP} width={ICON_SIZE} height={ICON_SIZE} rx={2} fill={icon.color} />
+                <text x={ix + ICON_SIZE / 2} y={cy + ICON_TOP + ICON_SIZE / 2} dy="0.35em">
+                  {icon.char}
+                </text>
+              </g>
+            );
+          })}
+          {icons.length > 0 && (
+            <rect
+              className="station-hit"
+              x={0}
+              y={cy - 8}
+              width={width + 8}
+              height={ICON_TOP + ICON_SIZE + 10}
+              data-station-hit={i}
+              onPointerEnter={() => setHover(i)}
+              onPointerLeave={(e) => e.pointerType === "mouse" && setHover((h) => (h === i ? undefined : h))}
+              // 列車の選択解除 (図の余白のクリック) にしない
+              onClick={(e) => e.stopPropagation()}
+            />
+          )}
+        </g>
+      ))}
+      {tip && (
+        <g className="station-tooltip">
+          <rect x={4} y={tipY} width={Math.max(...tipLines.map(textWidth)) + 8} height={tipHeight} rx={3} />
+          {tipLines.map((line, k) => (
+            <text key={k} x={8} y={tipY + 2 + TIP_LINE * (k + 0.5)} dy="0.35em">
+              {line}
+            </text>
+          ))}
+        </g>
+      )}
+    </g>
   );
 }
 

@@ -65,6 +65,13 @@ export const stations = pick(
     import: "default",
   }),
 ).filter((s): s is Station => !!s.railway);
+/** 列車の方向 (Timetable.d) の名前。「上り」「内回り」「渋谷方面」など */
+export const railDirections = pick(
+  import.meta.glob<{ id: string; title: Title }[]>("../vendor/mini-tokyo-3d/data/rail-directions.json", {
+    eager: true,
+    import: "default",
+  }),
+);
 /** 乗換駅のグループ。外側が乗換可能な範囲、内側が同一駅扱い */
 export const stationGroups = pick(
   import.meta.glob<string[][][]>("../vendor/mini-tokyo-3d/data/station-groups.json", {
@@ -105,6 +112,7 @@ export const titleOf = (t: Title, lang: Lang = "ja") => t[lang] ?? t.en ?? "";
 export const railwayById = new Map(railways.map((r) => [r.id, r]));
 export const stationById = new Map(stations.map((s) => [s.id, s]));
 export const trainTypeById = new Map(trainTypes.map((t) => [t.id, t]));
+export const railDirectionById = new Map(railDirections.map((d) => [d.id, d]));
 
 /** 駅ID → 乗換グループのキー (乗換可能な駅同士で同じ値) */
 export const transferGroupOf = (() => {

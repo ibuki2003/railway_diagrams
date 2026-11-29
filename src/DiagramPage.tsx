@@ -154,18 +154,6 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
     if (matchMedia(NARROW).matches) setPanelOpen(false);
   };
 
-  const transferKeys = useMemo(() => {
-    // 他の路線と乗り換えられる駅と、2 つ以上の図に現れる駅
-    const count = new Map<string, number>();
-    for (const d of diagrams ?? [])
-      for (const k of new Set(d.rows.map((r) => r.transferKey))) count.set(k, (count.get(k) ?? 0) + 1);
-    const keys = [...count].filter(([, n]) => n > 1).map(([k]) => k);
-    return new Set([
-      ...keys,
-      ...(diagrams ?? []).flatMap((d) => d.rows.filter((r) => r.transfer).map((r) => r.transferKey)),
-    ]);
-  }, [diagrams]);
-
   const legend = useMemo(() => {
     const types = new Set(
       diagrams?.flatMap((d) =>
@@ -221,7 +209,6 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
                   pxPerKm={pxPerKm}
                   view={view}
                   cursor={cursor}
-                  transferKeys={transferKeys}
                   focused={selected !== undefined}
                   selected={selected?.diagram === d ? selected.train : undefined}
                   highlighted={highlights.get(d)!.trains}

@@ -1,5 +1,5 @@
 import type { Train } from "./model";
-import { railwayById, titleOf, trainTypeById } from "./mt3d";
+import { railDirectionById, railwayById, titleOf, trainTypeById } from "./mt3d";
 
 export const formatTime = (m: number) => {
   const h = Math.floor(m / 60) % 24;
@@ -9,6 +9,12 @@ export const formatTime = (m: number) => {
 export const typeName = (typeId: string) => {
   const t = trainTypeById.get(typeId);
   return t ? titleOf(t.title) : typeId;
+};
+
+/** 列車の方向 (「上り」「内回り」「渋谷方面」など) */
+export const directionName = (directionId: string) => {
+  const d = railDirectionById.get(directionId);
+  return d ? titleOf(d.title) : directionId;
 };
 
 const SHORT_TYPE_NAMES: Record<string, string> = {

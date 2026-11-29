@@ -1,7 +1,8 @@
 import type { TrainRef } from "./DiagramPage";
-import { formatTime, trainTitle, typeColor, typeName } from "./format";
+import { directionName, formatTime, trainTitle, typeColor, typeName } from "./format";
 import type { Journey, Ride } from "./journeys";
-import { type Connection, type Diagram, arrOf, railwayName } from "./model";
+import { type Connection, type Diagram, type Stop, arrOf, railwayName } from "./model";
+import { railwayById } from "./mt3d";
 
 interface Props {
   selected: TrainRef;
@@ -38,19 +39,11 @@ export function TrainPanel({ selected, connections, journeys, onSelectConnection
                 {s.dep !== undefined && `${formatTime(s.dep)}発`}
               </span>
             </div>
-            {connections
-              .filter((c) => c.from === s)
-              .map((c, j) => (
-                <button key={j} className="connection" onClick={() => onSelectConnection(c)}>
-                  <span className="swatch" style={{ background: typeColor(c.type) }} />
-                  {c.diagram === diagram && diagram.main.has(c.railway) ? "" : `[${railwayName(c.railway)}] `}
-                  {typeName(c.type)} {c.destination}行 {formatTime(c.time)}発
-                  <small>
-                    {" "}
-                    (+{c.time - arrOf(s)}分, 次 {c.next})
-                  </small>
-                </button>
-              ))}
+            <ConnectionTable
+              from={s}
+              connections={connections.filter((c) => c.from === s)}
+              onSelect={onSelectConnection}
+            />
           </li>
         ))}
       </ol>
@@ -74,6 +67,59 @@ export function TrainPanel({ selected, connections, journeys, onSelectConnection
   );
 }
 
+interface ConnectionTableProps {
+  from: Stop;
+  connections: Connection[];
+  onSelect: (c: Connection) => void;
+}
+
+/**
+ * 1 つの停車駅での乗換先を、路線・方向ごとにまとめた表。
+ * 列幅を固定しているので、駅をまたいでも時刻・待ち時間・種別・行先の列がそろう
+ */
+function ConnectionTable({ from, connections, onSelect }: ConnectionTableProps) {
+  if (connections.length === 0) return null;
+  const groups = new Map<string, Connection[]>();
+  for (const c of connections) {
+    const key = `${c.railway}|${c.direction}`;
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  return (
+    <table className="connections">
+      <colgroup>
+        <col className="time" />
+        <col className="wait" />
+        <col className="type" />
+        <col />
+      </colgroup>
+      {[...groups.values()].map((list) => {
+        const { railway, direction } = list[0];
+        return (
+          <tbody key={`${railway}|${direction}`}>
+            <tr className="group">
+              <th colSpan={4}>
+                <span className="swatch" style={{ background: railwayById.get(railway)?.color }} />
+                {railwayName(railway)} <small>{directionName(direction)}</small>
+              </th>
+            </tr>
+            {list.map((c, i) => (
+              <tr key={i} className="connection" onClick={() => onSelect(c)}>
+                <td>{formatTime(c.time)}</td>
+                <td className="wait">+{c.time - arrOf(from)}</td>
+                <td>
+                  <span className="swatch" style={{ background: typeColor(c.type) }} />
+                  {typeName(c.type)}
+                </td>
+                <td className="destination">{c.destination}</td>
+              </tr>
+            ))}
+          </tbody>
+        );
+      })}
+    </table>
+  );
+}
+
 interface JourneyListProps {
   title: string;
   journeys: Journey[];
@@ -81,28 +127,57 @@ interface JourneyListProps {
   onSelectRide: (r: Ride) => void;
 }
 
+/** 乗り継ぎごとに、駅 (着・発) と乗る列車の行を交互に並べた表 */
 function JourneyList({ title, journeys, diagram, onSelectRide }: JourneyListProps) {
   return (
     <section className="journeys">
       <h4>{title}</h4>
       {journeys.length === 0 && <p className="sub">乗り換えなし</p>}
       {journeys.map((j, i) => (
-        <div key={i} className="journey">
-          <div className="kinds">
-            {j.kinds.join("・")} <small>(乗換 {j.rides.length - 1} 回)</small>
-          </div>
-          {j.rides.map((r, k) => {
-            const b = r.train.stops[r.board];
-            const a = r.train.stops[r.alight];
-            return (
-              <button key={k} className="connection" onClick={() => onSelectRide(r)}>
-                <span className="swatch" style={{ background: typeColor(b.type) }} />
-                {typeName(b.type)} {r.train.destination}行 {diagram.rows[b.row].name} {formatTime(b.dep!)}発 →{" "}
-                {diagram.rows[a.row].name} {formatTime(arrOf(a))}着
-              </button>
-            );
-          })}
-        </div>
+        <table key={i} className="journey">
+          <colgroup>
+            <col className="time" />
+            <col className="time" />
+            <col />
+          </colgroup>
+          <thead>
+            <tr>
+              <th colSpan={3}>
+                {j.kinds.join("・")} <small>(乗換 {j.rides.length - 1} 回)</small>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {j.rides.map((r, k) => {
+              const b = r.train.stops[r.board];
+              const a = r.train.stops[r.alight];
+              const prev = j.rides[k - 1];
+              const prevArr = prev && arrOf(prev.train.stops[prev.alight]);
+              return [
+                <tr key={`s${k}`} className="station">
+                  <td>{prevArr !== undefined && `${formatTime(prevArr)}着`}</td>
+                  <td>{formatTime(b.dep!)}発</td>
+                  <td>{diagram.rows[b.row].name}</td>
+                </tr>,
+                <tr key={`r${k}`} className="ride" onClick={() => onSelectRide(r)}>
+                  <td colSpan={2} className="duration">
+                    {arrOf(a) - b.dep!}分
+                  </td>
+                  <td style={{ borderLeftColor: typeColor(b.type) }}>
+                    {typeName(b.type)} {r.train.destination}行
+                  </td>
+                </tr>,
+                k === j.rides.length - 1 && (
+                  <tr key="end" className="station">
+                    <td>{formatTime(arrOf(a))}着</td>
+                    <td />
+                    <td>{diagram.rows[a.row].name}</td>
+                  </tr>
+                ),
+              ];
+            })}
+          </tbody>
+        </table>
       ))}
     </section>
   );

@@ -30,8 +30,8 @@ export interface Row {
   km: number;
   /** 乗換可能な駅同士で一致するキー */
   transferKey: string;
-  /** 図の主路線以外の路線と乗り換えられる */
-  transfer: boolean;
+  /** 乗り換えられる、図の主路線以外の路線 */
+  transfers: string[];
 }
 
 export interface Stop {
@@ -44,6 +44,8 @@ export interface Stop {
   type: string;
   /** この駅から次の駅までの路線 */
   railway: string;
+  /** この駅から次の駅までの方向 (rail-directions.json の ID) */
+  direction: string;
   /**
    * 同じ駅で同時に止まっている列車を描き分けるための段 (0 が駅の行そのもの)。
    * 番線ではなく、描画上の重なりを避けるためだけの値
@@ -76,10 +78,7 @@ export interface Departure {
   railway: string;
   type: string;
   destination: string;
-  /** 次の停車駅 */
-  next: string;
-  /** 路線の駅順で進む向きか */
-  ascending: boolean;
+  direction: string;
 }
 
 export interface Diagram {
@@ -136,6 +135,7 @@ interface ChainStop {
   dep?: number;
   type: string;
   railway: string;
+  direction: string;
 }
 
 /** 直通運転 (pt/nt) を、読み込んだ路線の範囲でつないだ 1 本の列車 */
@@ -175,6 +175,7 @@ async function loadChains(railwayIds: Iterable<string>, calendar: Calendar): Pro
           dep: e.d ? parseTime(e.d) : undefined,
           type: tt.y,
           railway: tt.r,
+          direction: tt.d,
         };
         const last = stops.at(-1);
         if (last?.group === stop.group) {
@@ -182,6 +183,7 @@ async function loadChains(railwayIds: Iterable<string>, calendar: Calendar): Pro
           last.dep = stop.dep;
           last.type = stop.type;
           last.railway = stop.railway;
+          last.direction = stop.direction;
         } else {
           stops.push(stop);
         }
@@ -266,7 +268,15 @@ function placeChains(
       const row = prev ? nearestPair([prev.row], rows)[1] : (out ?? rows[0]);
       if (prev && !canStep(c.stops[i - 1], prev.row, row)) flush(i - 1);
       if (run.length === 0) runStart = i;
-      const stop = (row: number): Stop => ({ row, arr: s.arr, dep: s.dep, type: s.type, railway: s.railway, lane: 0 });
+      const stop = (row: number): Stop => ({
+        row,
+        arr: s.arr,
+        dep: s.dep,
+        type: s.type,
+        railway: s.railway,
+        direction: s.direction,
+        lane: 0,
+      });
       run.push(stop(row));
       if (out !== undefined && out !== row) {
         flush(i);
@@ -298,20 +308,11 @@ function collectDepartures(chains: Chain[], rowOfGroup: RowsOfGroup, drawn: Set<
         railway: s.railway,
         type: s.type,
         destination: c.destination,
-        next: stationName(next.station),
-        ascending: isAscending(s.railway, s.station, next.station) ?? true,
+        direction: s.direction,
       });
     });
   }
   return departures;
-}
-
-/** 路線の駅順で a → b が進む向きか。どちらかが路線上になければ undefined */
-function isAscending(railwayId: string, a: string, b: string) {
-  const stations = railwayById.get(railwayId)?.stations.map(transferGroupOf) ?? [];
-  const i = stations.indexOf(transferGroupOf(a));
-  const j = stations.indexOf(transferGroupOf(b));
-  return i < 0 || j < 0 ? undefined : i < j;
 }
 
 // ---- 路線図 ----
@@ -352,9 +353,9 @@ export async function buildLineDiagram(railwayIds: string[], calendar: Calendar)
       continue;
     }
     const km = last ? last.km + Math.max(MIN_GAP_KM, distanceKm(last.stationIds[0], id)) : 0;
-    const transfer = railwaysAtGroup(key).some((r) => !main.has(r));
-    rows.push({ stationIds: [id], name: stationName(id), km, transferKey: key, transfer });
+    rows.push({ stationIds: [id], name: stationName(id), km, transferKey: key, transfers: [] });
   }
+  setTransfers(rows, main);
   const rowOfGroup = rowsOfGroup(rows);
 
   // 図には主路線の列車だけを描く。行のある駅を通る他の路線は乗換先の発車にだけ使うので、後で読み込む
@@ -472,7 +473,7 @@ function layoutLeg(leg: Leg, chains: Chain[]): { rows: Row[]; railways: Set<stri
         note: onAll ? undefined : names.join("・"),
         km: (e.progress.reduce((s, x) => s + x, 0) / e.progress.length) * meanKm,
         transferKey: key,
-        transfer: false,
+        transfers: [],
       };
     })
     .sort((a, b) => a.km - b.km);
@@ -531,6 +532,7 @@ export async function buildSectionDiagram(legs: Leg[], calendar: Calendar): Prom
   // 線路や駅を共用する他の路線 (南北線に対する三田線、目黒線に対する東横線など) も、その区間で走らせる。
   // 三田線へ直通する列車を白金台まで描くなど、経路の路線から直通していく先も読み込む必要がある
   const used = new Set(layouts.flatMap((l) => [...l.railways]));
+  setTransfers(rows, used);
   const shared = sharedSections(
     rows,
     new Set(rows.flatMap((r) => railwaysAtGroup(r.transferKey)).filter((id) => !used.has(id))),
@@ -552,8 +554,13 @@ export async function buildSectionDiagram(legs: Leg[], calendar: Calendar): Prom
     rows,
     trains,
     departures: async () => [],
-    main: new Set(layouts.flatMap((l) => [...l.railways])),
+    main: used,
   };
+}
+
+/** 各行に、主路線以外で乗り換えられる路線を記す */
+function setTransfers(rows: Row[], main: Set<string>) {
+  for (const r of rows) r.transfers = railwaysAtGroup(r.transferKey).filter((id) => !main.has(id));
 }
 
 /** 停車駅の列を、間の通過駅も含めた駅の並びに広げる */
@@ -614,9 +621,8 @@ export interface Connection {
   time: number;
   type: string;
   railway: string;
+  direction: string;
   destination: string;
-  /** 次の停車駅 */
-  next: string;
   /** 図中の印で、文字を下側に置く */
   below: boolean;
   /** 図に描いている列車なら、その列車 */
@@ -669,7 +675,7 @@ export function findConnections(diagram: Diagram, train: Train, departures: Depa
       if (down !== trainDown) continue;
       const sameLine = fromMain && diagram.main.has(to.railway);
       if (sameLine && !overtakenAfter(train, from, other)) continue;
-      offer(sameLine ? "same" : to.railway, {
+      offer(sameLine ? "same" : `${to.railway}|${to.direction}`, {
         from,
         diagram,
         row: to.row,
@@ -677,15 +683,15 @@ export function findConnections(diagram: Diagram, train: Train, departures: Depa
         time: to.dep,
         type: to.type,
         railway: to.railway,
+        direction: to.direction,
         destination: other.destination,
-        next: diagram.rows[next.row].name,
         below: down,
         train: other,
       });
     }
     for (const d of departures) {
       if (keyOf(d.row) !== key || d.timetables.some((id) => train.timetables.includes(id))) continue;
-      offer(`${d.railway}|${d.ascending}|out`, {
+      offer(`${d.railway}|${d.direction}`, {
         from,
         diagram,
         row: d.row,
@@ -693,9 +699,9 @@ export function findConnections(diagram: Diagram, train: Train, departures: Depa
         time: d.time,
         type: d.type,
         railway: d.railway,
+        direction: d.direction,
         destination: d.destination,
-        next: d.next,
-        below: !d.ascending,
+        below: false,
       });
     }
     result.push(...[...best.values()].flat());
