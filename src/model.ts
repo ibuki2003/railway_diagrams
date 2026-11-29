@@ -129,7 +129,7 @@ const getRailway = (id: string) => {
   return r;
 };
 
-function distanceKm(a: string, b: string) {
+export function distanceKm(a: string, b: string) {
   const [lng1, lat1] = stationById.get(a)!.coord;
   const [lng2, lat2] = stationById.get(b)!.coord;
   const rad = Math.PI / 180;
@@ -333,7 +333,7 @@ function collectDepartures(chains: Chain[], rowOfGroup: RowsOfGroup, drawn: Set<
 // ---- 路線図 ----
 
 /** 直通する路線の列を、境界駅でつながる向きにそろえた駅の並び */
-function chainStations(railwayIds: string[]): string[] {
+export function chainStations(railwayIds: string[]): string[] {
   const lists = railwayIds.map((id) => getRailway(id).stations);
   const out: string[] = [];
   lists.forEach((list, i) => {

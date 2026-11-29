@@ -8,7 +8,7 @@
 // "-" や "_" は URL でエスケープ不要な文字なので、手で書いても機械で組み立ててもそのまま使える。
 
 import type { Leg } from "./model";
-import { railways, stations, transferGroupOf } from "./mt3d";
+import { railwayById, railways, stationById, stations, transferGroupOf } from "./mt3d";
 
 export type PageSpec = { kind: "home" } | { kind: "line"; railways: string[] } | { kind: "section"; legs: Leg[] };
 
@@ -51,6 +51,25 @@ function lookupStation(name: string, railwayIds?: string[]): string | undefined 
   }
   return groups[0];
 }
+
+/** 駅名 (日本語・英語) → その名前の乗換グループのキー */
+export const stationGroupsByName = (name: string) => [...(stationIndex.get(normalize(name)) ?? [])];
+
+/** 日本語名で書けるなら日本語名 (路線は末尾の「線」を省く)、同じ名前が他にもあれば ID で書く */
+function railwayToken(id: string) {
+  const name = (railwayById.get(id)?.title.ja ?? "").replace(/線$/, "");
+  return name && lookupRailways(name).length === 1 ? name : id;
+}
+function stationToken(group: string) {
+  const name = stationById.get(group)?.title.ja ?? "";
+  return name && stationGroupsByName(name).length === 1 ? name : group;
+}
+
+export const formatLine = (railwayIds: string[]) => `?line=${railwayIds.map(railwayToken).join("_")}`;
+
+/** 経路 (乗換グループのキーと、そこから次の点までに通る路線) を ?path= の指定にする */
+export const formatPath = (points: { group: string; railways?: string[] }[]) =>
+  `?path=${points.map((p) => [stationToken(p.group), ...(p.railways ?? []).map(railwayToken)].join("_")).join("-")}`;
 
 export function parseSpec(params: URLSearchParams): PageSpec {
   const line = params.get("line");

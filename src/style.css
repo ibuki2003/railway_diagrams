@@ -54,7 +54,7 @@ header h1 a {
   margin: 0 0 8px;
   padding-left: 20px;
 }
-.home input {
+.home input:not([type="radio"]) {
   font: inherit;
   width: min(100%, 320px);
   padding: 4px 6px;
@@ -431,4 +431,88 @@ header h1 a {
   text-align: right;
   padding-right: 10px;
   color: #888;
+}
+
+/* ---- トップページの選択 UI ---- */
+.home .chips {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.home .chips button {
+  margin: 0;
+  font-size: 13px;
+}
+.home .chips small,
+.home .route small {
+  color: #888;
+}
+.line-picker .chain {
+  margin: 2px 0;
+  padding-left: 20px;
+  font-weight: bold;
+}
+.line-picker .end-station {
+  color: #666;
+  font-size: 13px;
+}
+.line-picker .remove {
+  margin-left: 6px;
+  font-weight: normal;
+}
+.home .open {
+  display: inline-block;
+  margin: 6px 0;
+  font-weight: bold;
+}
+.combo {
+  position: relative;
+  display: inline-block;
+  width: min(100%, 320px);
+  vertical-align: top;
+}
+.combo input:not([type="radio"]) {
+  width: 100%;
+  box-sizing: border-box;
+}
+.combo-options {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #ccc;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 15%);
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.home .combo-options {
+  padding: 0;
+}
+.combo-options li {
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.combo-options li.active {
+  background: #e8f0fe;
+}
+.combo-options small {
+  color: #888;
+}
+.path-picker .routes {
+  margin: 8px 0;
+  border: 1px solid #ddd;
+}
+.path-picker .routes label {
+  display: block;
+  font-size: 13px;
+}
+.path-picker .transfer {
+  color: #666;
 }
