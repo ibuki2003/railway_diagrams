@@ -128,7 +128,7 @@ export function journeysAfter(diagram: Diagram, selected: Train): Journey[] {
     candidates.push({ kind: "最速", rides: chainOf(atEnd.findLast((l) => l)!).reverse() });
   }
 
-  // 選んだ列車の各停車駅から乗り換えられる列車
+  // 選んだ列車の各停車駅から乗り換えて、そのまま図の終点まで行ける列車
   interface Direct {
     rides: Ride[];
     dep: number;
@@ -139,7 +139,7 @@ export function journeysAfter(diagram: Diagram, selected: Train): Journey[] {
   selected.stops.forEach((s, i) => {
     if (i === 0) return;
     for (const train of diagram.trains) {
-      if (train.chain === selected.chain) continue;
+      if (train.chain === selected.chain || train.stops.at(-1)!.row !== end) continue;
       const j = train.stops.findIndex((t) => t.row === s.row);
       const t = train.stops[j];
       if (j < 0 || j === train.stops.length - 1 || t.dep === undefined || t.dep < arrOf(s)) continue;
@@ -185,12 +185,13 @@ export function journeysBefore(diagram: Diagram, selected: Train): Journey[] {
     wait: number;
     type: string;
   }
+  // 図の始点から乗って、選んだ列車の各停車駅まで行ける列車
   const directs: Direct[] = [];
   const last = selected.stops.length - 1;
   selected.stops.forEach((s, i) => {
     if (i === last || s.dep === undefined) return;
     for (const train of diagram.trains) {
-      if (train.chain === selected.chain) continue;
+      if (train.chain === selected.chain || train.stops[0].row !== 0) continue;
       const j = train.stops.findIndex((t) => t.row === s.row);
       if (j <= 0) continue;
       const a = arrOf(train.stops[j]);
