@@ -11,6 +11,8 @@ export interface Railway {
   color: string;
   /** 駅順で進む方向の名前 (Timetable.d と比べる) */
   ascending?: string;
+  /** 駅順と逆に進む方向の名前 */
+  descending?: string;
   trainTypes?: { id: string; color?: string; stops: string[] }[];
 }
 

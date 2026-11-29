@@ -425,9 +425,14 @@ export interface Leg {
   to: string;
   /** 通ってよい路線。指定がなければ制限しない */
   railways?: string[];
+  /**
+   * 列車の方向 (rail-directions.json の ID)。その方向を持つ路線を走る間だけ制限する。
+   * 環状線の遠回りなど、最短でない向きを選ぶために使う
+   */
+  directions?: string[];
 }
 
-/** 最短の経路に比べてこれ以上長い経路 (環状線の反対回りなど) は描かない */
+/** 最短の経路に比べてこれ以上長い経路 (環状線の反対回りなど) は描かない。方向を指定すれば、指定した向きの中で比べる */
 const MAX_DETOUR = 1.5;
 
 /**
@@ -437,6 +442,14 @@ const MAX_DETOUR = 1.5;
  */
 function layoutLeg(leg: Leg, chains: Chain[]): { rows: Row[]; railways: Set<string> } {
   const allowed = leg.railways && new Set(leg.railways);
+  const directions = leg.directions && new Set(leg.directions);
+  /** 指定した方向のどれかを持つ路線では、その方向に走ること */
+  const directionOk = (s: ChainStop) => {
+    if (!directions) return true;
+    const r = railwayById.get(s.railway);
+    const constrained = [r?.ascending, r?.descending].some((d) => d && directions.has(d));
+    return !constrained || directions.has(s.direction);
+  };
   const pieces: { stops: ChainStop[]; route: string[] }[] = [];
   for (const chain of chains) {
     const i = chain.stops.findIndex((s) => s.group === leg.from && s.dep !== undefined);
@@ -445,6 +458,7 @@ function layoutLeg(leg: Leg, chains: Chain[]): { rows: Row[]; railways: Set<stri
     if (j < 0) continue;
     const stops = chain.stops.slice(i, j + 1);
     if (allowed && stops.slice(0, -1).some((s) => !allowed.has(s.railway))) continue;
+    if (!stops.slice(0, -1).every(directionOk)) continue;
     pieces.push({ stops, route: routeStations(stops) });
   }
   if (pieces.length === 0) throw new Error(`${stationName(leg.from)} → ${stationName(leg.to)} を走る列車がありません`);

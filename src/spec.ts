@@ -3,12 +3,14 @@
 //   ?line=南北_目黒            路線図。直通する路線を上から順に "_" でつなぐ
 //   ?path=永田町-市ケ谷         区間図。駅を "-" でつなぐ。3 駅以上なら乗り継ぐ経路を 1 枚に描く
 //   ?path=永田町_南北-市ケ谷    駅の後ろに "_路線" を付けると、そこから次の駅までに通る路線を限定する
+//   ?path=品川_山手_外回り-大崎  "_方向" (上り・内回り・渋谷方面など) を付けると、列車の方向を限定する。
+//                              環状線の遠回りを描くときに使う
 //
 // 駅・路線は日本語名・英語名・ID のどれでも書ける。路線名の末尾の「線」「 Line」は省略できる。
 // "-" や "_" は URL でエスケープ不要な文字なので、手で書いても機械で組み立ててもそのまま使える。
 
 import type { Leg } from "./model";
-import { railwayById, railways, stationById, stations, transferGroupOf } from "./mt3d";
+import { railDirections, railwayById, railways, stationById, stations, transferGroupOf } from "./mt3d";
 
 export type PageSpec = { kind: "home" } | { kind: "line"; railways: string[] } | { kind: "section"; legs: Leg[] };
 
@@ -38,6 +40,10 @@ const stationIndex = index(
   ),
 );
 
+const directionIndex = index(
+  railDirections.flatMap((d): [string, string][] => [d.id, d.title.ja ?? "", d.title.en ?? ""].map((n) => [n, d.id])),
+);
+
 const lookupRailways = (name: string) => [...(railwayIndex.get(normalize(name)) ?? [])];
 
 function lookupStation(name: string, railwayIds?: string[]): string | undefined {
@@ -55,6 +61,11 @@ function lookupStation(name: string, railwayIds?: string[]): string | undefined 
 /** 駅名 (日本語・英語) → その名前の乗換グループのキー */
 export const stationGroupsByName = (name: string) => [...(stationIndex.get(normalize(name)) ?? [])];
 
+function directionToken(id: string) {
+  const name = railDirections.find((d) => d.id === id)?.title.ja ?? "";
+  return name && directionIndex.get(normalize(name))?.size === 1 ? name : id;
+}
+
 /** 日本語名で書けるなら日本語名 (路線は末尾の「線」を省く)、同じ名前が他にもあれば ID で書く */
 function railwayToken(id: string) {
   const name = (railwayById.get(id)?.title.ja ?? "").replace(/線$/, "");
@@ -67,9 +78,24 @@ function stationToken(group: string) {
 
 export const formatLine = (railwayIds: string[]) => `?line=${railwayIds.map(railwayToken).join("_")}`;
 
-/** 経路 (乗換グループのキーと、そこから次の点までに通る路線) を ?path= の指定にする */
-export const formatPath = (points: { group: string; railways?: string[] }[]) =>
-  `?path=${points.map((p) => [stationToken(p.group), ...(p.railways ?? []).map(railwayToken)].join("_")).join("-")}`;
+interface Waypoint {
+  group: string;
+  /** ここから次の点までに通る路線・列車の方向 */
+  railways?: string[];
+  directions?: string[];
+}
+
+/** 経路を ?path= の指定にする */
+export const formatPath = (points: Waypoint[]) =>
+  `?path=${points
+    .map((p) =>
+      [
+        stationToken(p.group),
+        ...(p.railways ?? []).map(railwayToken),
+        ...(p.directions ?? []).map(directionToken),
+      ].join("_"),
+    )
+    .join("-")}`;
 
 export function parseSpec(params: URLSearchParams): PageSpec {
   const line = params.get("line");
@@ -84,11 +110,6 @@ function parseSingleRailway(name: string): string {
   if (ids.length === 0) throw new Error(`路線「${name}」が見つかりません`);
   if (ids.length > 1) throw new Error(`路線「${name}」が複数あります。ID で指定してください: ${ids.join(", ")}`);
   return ids[0];
-}
-
-interface Waypoint {
-  group: string;
-  railways?: string[];
 }
 
 /** 名前に "-" を含む ID や英語名もあるので、区切りの "-" は読めるところまで貪欲に結合して解釈する */
@@ -107,16 +128,31 @@ function parsePath(path: string): Leg[] {
   }
   if (points.length < 2) throw new Error("駅を 2 つ以上、- でつないで指定してください");
   if (points.at(-1)!.railways) throw new Error("最後の駅には路線を指定できません");
-  return points.slice(0, -1).map((p, i) => ({ from: p.group, to: points[i + 1].group, railways: p.railways }));
+  if (points.at(-1)!.directions) throw new Error("最後の駅には方向を指定できません");
+  return points
+    .slice(0, -1)
+    .map((p, i) => ({ from: p.group, to: points[i + 1].group, railways: p.railways, directions: p.directions }));
 }
 
-/** "駅_路線_路線"。解釈できない名前があれば undefined */
+/** "駅_路線_方向"。路線と方向はいくつでも、どの順でも書ける。解釈できない名前があれば undefined */
 function parseWaypoint(token: string): Waypoint | undefined {
-  const [station, ...railwayNames] = token.split("_");
-  const lists = railwayNames.map(lookupRailways);
-  if (lists.some((l) => l.length === 0)) return undefined;
-  // 同名の路線 (系統の区間ごとに分かれたもの) はすべて通ってよい
-  const railwayIds = lists.length ? lists.flat() : undefined;
-  const group = lookupStation(station, railwayIds);
-  return group ? { group, railways: railwayIds } : undefined;
+  const [station, ...names] = token.split("_");
+  const railwayIds: string[] = [];
+  const directions: string[] = [];
+  for (const name of names) {
+    // 同名の路線 (系統の区間ごとに分かれたもの) はすべて通ってよい
+    const rs = lookupRailways(name);
+    const ds = [...(directionIndex.get(normalize(name)) ?? [])];
+    if (rs.length) railwayIds.push(...rs);
+    else if (ds.length) directions.push(...ds);
+    else return undefined;
+  }
+  const group = lookupStation(station, railwayIds.length ? railwayIds : undefined);
+  return group
+    ? {
+        group,
+        railways: railwayIds.length ? railwayIds : undefined,
+        directions: directions.length ? directions : undefined,
+      }
+    : undefined;
 }
