@@ -43,6 +43,11 @@ interface Props {
   width: number;
   pxPerKm: number;
   view: View;
+  /**
+   * 時間軸をせん断する量 (分/km)。下へ 1 km 進むごとにこの分だけ左へずらすので、この速さで下へ進む列車は垂直になる。
+   * view.t0 や時刻の目盛りの文字は、図の上端 (km = 0) での時刻を指す
+   */
+  shear: number;
   cursor?: number;
   /** 今の時刻 (分) */
   now: number;
@@ -64,24 +69,33 @@ export type TrainHandler = (diagram: Diagram, train: Train | undefined) => void;
 const sameTrain = (t: Train, selected?: Train) => !!selected && t.chain === selected.chain;
 
 export function DiagramView(p: Props) {
-  const { diagram, width, pxPerKm, view } = p;
-  const height = PAD_TOP + diagram.rows.at(-1)!.km * pxPerKm + PAD_BOTTOM;
-  const x = (t: number) => (t - view.t0) * view.pxPerMin;
+  const { diagram, width, pxPerKm, view, shear } = p;
+  const maxKm = diagram.rows.at(-1)!.km;
+  const height = PAD_TOP + maxKm * pxPerKm + PAD_BOTTOM;
+  /** 時刻 t に、図の位置 km での x */
+  const x = (t: number, km = 0) => (t - view.t0 - km * shear) * view.pxPerMin;
   const y = (km: number) => PAD_TOP + km * pxPerKm;
+  const rowX = (t: number, row: number) => x(t, diagram.rows[row].km);
   const rowY = (row: number, lane = 0) => y(diagram.rows[row].km) + laneOffset(lane);
   const stopY = (s: Stop) => rowY(s.row, s.lane);
+  /** 時刻 t の縦線 (せん断すると斜めになる) */
+  const timeLine = (t: number) => {
+    const [y1, y2] = [PAD_TOP - 4, height - PAD_BOTTOM];
+    return { x1: x(t, (y1 - PAD_TOP) / pxPerKm), x2: x(t, maxKm), y1, y2 };
+  };
 
-  // 目盛り間隔はズームに合わせて変える
+  // 目盛り間隔はズームに合わせて変える。せん断すると下端ではより後の時刻が見える
   const tick = [1, 2, 5, 10, 15, 30, 60].find((m) => m * view.pxPerMin >= 8) ?? 60;
   const label = [5, 10, 15, 30, 60, 120].find((m) => m * view.pxPerMin >= 40) ?? 120;
+  const tStart = view.t0 + maxKm * Math.min(0, shear);
+  const tEnd = view.t0 + width / view.pxPerMin + maxKm * Math.max(0, shear);
   const ticks: number[] = [];
-  for (let t = Math.ceil(view.t0 / tick) * tick; x(t) <= width; t += tick) ticks.push(t);
+  for (let t = Math.ceil(tStart / tick) * tick; t <= tEnd; t += tick) ticks.push(t);
 
   // 選択列車 (環状線の周回など、図の中で分かれた同じ列車を含む) の各駅の発着点と時刻、乗換先の発車時刻。
   // 重なるものは先に置いたほうを残す
-  const tEnd = view.t0 + width / view.pxPerMin;
   const runs = diagram.trains.filter(
-    (t) => sameTrain(t, p.selected) && depOf(t.stops.at(-1)!) >= view.t0 && arrOf(t.stops[0]) <= tEnd,
+    (t) => sameTrain(t, p.selected) && depOf(t.stops.at(-1)!) >= tStart && arrOf(t.stops[0]) <= tEnd,
   );
   // 操作した区間を先に置き、ラベルが重なったときに優先する
   runs.sort((a, b) => Number(b === p.selected) - Number(a === p.selected));
@@ -91,18 +105,18 @@ export function DiagramView(p: Props) {
       const cy = stopY(s);
       return s.arr !== undefined && s.dep !== undefined && s.arr !== s.dep
         ? [
-            { cx: x(s.arr), cy },
-            { cx: x(s.dep), cy },
+            { cx: rowX(s.arr, s.row), cy },
+            { cx: rowX(s.dep, s.row), cy },
           ]
-        : [{ cx: x(arrOf(s)), cy }];
+        : [{ cx: rowX(arrOf(s), s.row), cy }];
     });
   const labels = placeLabels(
     [
       ...runs.flatMap((t) =>
         t.stops.map((s, i, stops): LabelSpec => {
           const cy = stopY(s);
-          const ax = x(arrOf(s)) - 5;
-          const dx = x(depOf(s)) + 5;
+          const ax = rowX(arrOf(s), s.row) - 5;
+          const dx = rowX(depOf(s), s.row) + 5;
           // 線が通らない側 (下りなら右上・左下、上りなら右下・左上) を優先する
           const neighbor = stops[i + 1] ?? stops[i - 1];
           const down = neighbor.row > s.row === (neighbor === stops[i + 1]);
@@ -122,8 +136,8 @@ export function DiagramView(p: Props) {
       ...p.markers.flatMap((m): LabelSpec[] => {
         if (!m.label) return [];
         const [above, below] = [
-          { x: x(m.time) + 6, y: rowY(m.row, m.lane) - 5 },
-          { x: x(m.time) + 6, y: rowY(m.row, m.lane) + 12 },
+          { x: rowX(m.time, m.row) + 6, y: rowY(m.row, m.lane) - 5 },
+          { x: rowX(m.time, m.row) + 6, y: rowY(m.row, m.lane) + 12 },
         ];
         return [{ text: m.label, positions: m.below ? [below, above] : [above, below] }];
       }),
@@ -154,7 +168,7 @@ export function DiagramView(p: Props) {
 
       {ticks.map((t) => (
         <g key={t} className={t % 60 === 0 ? "tick hour" : t % 10 === 0 ? "tick ten" : "tick"}>
-          <line x1={x(t)} x2={x(t)} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} />
+          <line {...timeLine(t)} />
           {t % label === 0 && (
             <text x={x(t)} y={PAD_TOP - 8} textAnchor="middle">
               {formatTime(t)}
@@ -163,7 +177,8 @@ export function DiagramView(p: Props) {
         </g>
       ))}
 
-      <g transform={`translate(${x(0)} ${PAD_TOP}) scale(${view.pxPerMin} ${pxPerKm})`}>
+      {/* (分, km) → 画面。x = (分 - t0 - km × shear) × pxPerMin */}
+      <g transform={`matrix(${view.pxPerMin} 0 ${-shear * view.pxPerMin} ${pxPerKm} ${x(0)} ${PAD_TOP})`}>
         <Trains
           diagram={diagram}
           laneKm={LANE_PX / pxPerKm}
@@ -177,7 +192,7 @@ export function DiagramView(p: Props) {
 
       <EndMarks
         diagram={diagram}
-        x={x}
+        x={(t, s) => rowX(t, s.row)}
         y={stopY}
         width={width}
         focused={p.focused}
@@ -187,7 +202,7 @@ export function DiagramView(p: Props) {
 
       <g className="labels">
         {p.markers.map((m, i) => (
-          <circle key={i} className="marker" cx={x(m.time)} cy={rowY(m.row, m.lane)} r={4} />
+          <circle key={i} className="marker" cx={rowX(m.time, m.row)} cy={rowY(m.row, m.lane)} r={4} />
         ))}
         {dots.map((d, i) => (
           <circle key={i} className="stop-dot" cx={d.cx} cy={d.cy} r={2.5} />
@@ -199,11 +214,9 @@ export function DiagramView(p: Props) {
         ))}
       </g>
 
-      <line className="now" x1={x(p.now)} x2={x(p.now)} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} />
+      <line className="now" {...timeLine(p.now)} />
 
-      {p.cursor !== undefined && (
-        <line className="cursor" x1={x(p.cursor)} x2={x(p.cursor)} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} />
-      )}
+      {p.cursor !== undefined && <line className="cursor" {...timeLine(p.cursor)} />}
 
       {/* 駅名は横に動かしても左端に残るよう、最前面に重ねる */}
       <StationNames diagram={diagram} y={y} width={width} />
@@ -380,7 +393,7 @@ function placeLabels(specs: LabelSpec[], width: number): Label[] {
 
 interface EndMarksProps {
   diagram: Diagram;
-  x: (t: number) => number;
+  x: (t: number, s: Stop) => number;
   y: (s: Stop) => number;
   width: number;
   focused: boolean;
@@ -404,7 +417,7 @@ function EndMarks({ diagram, x, y, width, focused, selected, highlighted }: EndM
       ["e", t.end, t.stops[n - 1], t.stops[n - 2], depOf(t.stops[n - 1])],
     ];
     for (const [pos, kind, s, typed, time] of ends) {
-      const cx = x(time);
+      const cx = x(time, s);
       if (cx < -10 || cx > width + 10) continue;
       marks.push({
         key: t.id + pos,

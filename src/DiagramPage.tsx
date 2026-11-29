@@ -12,6 +12,7 @@ import {
   buildLineDiagram,
   buildSectionDiagram,
   arrOf,
+  runningPace,
   findConnections,
   headingDirections,
   headingOf,
@@ -60,6 +61,7 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
   const [error, setError] = useState<string>();
   const [view, setView] = useState<View>(() => ({ t0: now().minutes - 10, pxPerMin: 8 }));
   const [cursor, setCursor] = useState<number>();
+  const [sheared, setSheared] = useState(false);
   const [hover, setHover] = useState<TrainRef>();
   const [selected, setSelected] = useState<TrainRef>();
   // 一覧の開閉は選択とは独立に保つ (閉じても選択は残る)
@@ -116,10 +118,21 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
 
   useTimeAxisGestures(mainRef, view, setView);
 
+  // 列車が一方向にだけ進む図 (区間図、片方向だけの路線図) では、平均の走る速さで時間軸をせん断して列車の線を立てられる
+  const oneWay = spec.kind === "section" || heading !== "both";
+  const shears = useMemo(
+    () => new Map(diagrams?.map((d) => [d.id, oneWay && sheared ? runningPace(d) : 0])),
+    [diagrams, oneWay, sheared],
+  );
+
   const onPointerMove = (e: React.PointerEvent) => {
     // タッチでは指を離した位置にカーソルが残るので、マウスのときだけ出す
     if (e.pointerType !== "mouse") return;
-    setCursor(view.t0 + (e.clientX - mainRef.current!.getBoundingClientRect().left) / view.pxPerMin);
+    // カーソルの線が指す点を通るよう、せん断した図では図の上端での時刻に直す
+    const svg = (e.target as Element).closest?.("svg.diagram");
+    const shear = shears.get(svg?.closest("section")?.dataset.id ?? "") ?? 0;
+    const km = svg ? (e.clientY - svg.getBoundingClientRect().top - PAD_TOP) / pxPerKm : 0;
+    setCursor(view.t0 + (e.clientX - mainRef.current!.getBoundingClientRect().left) / view.pxPerMin + km * shear);
   };
 
   // 路線図では各駅の乗換先 (一覧にだけ出す)、区間図では選んだ列車を軸にした最適な乗り継ぎ
@@ -241,6 +254,22 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
             ))}
           </div>
         )}
+        <label
+          className={oneWay ? undefined : "disabled"}
+          title={
+            oneWay
+              ? "平均の走る速さ (停車時間を除く) で進む列車が垂直になるよう、時間軸を斜めにずらす"
+              : "片方向だけを表示しているときに使える"
+          }
+        >
+          <input
+            type="checkbox"
+            checked={oneWay && sheared}
+            disabled={!oneWay}
+            onChange={(e) => setSheared(e.target.checked)}
+          />
+          傾きを補正
+        </label>
         <button
           className={`locate ${location.status}`}
           onClick={() => setLocating((l) => !l)}
@@ -269,13 +298,14 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
             onClick={() => setSelected(undefined)}
           >
             {diagrams?.map((d) => (
-              <section key={d.id}>
+              <section key={d.id} data-id={d.id}>
                 {diagrams.length > 1 && <h2>{d.title}</h2>}
                 <DiagramView
                   diagram={d}
                   width={size.width}
                   pxPerKm={pxPerKm}
                   view={view}
+                  shear={shears.get(d.id) ?? 0}
                   cursor={cursor}
                   now={nowMinutes}
                   here={here.get(d)}

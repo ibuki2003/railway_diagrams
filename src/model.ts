@@ -106,6 +106,23 @@ export const depOf = (s: Stop) => (s.dep ?? s.arr)!;
 export type Heading = "down" | "up";
 export const headingOf = (t: Train): Heading => (t.stops[1].row > t.stops[0].row ? "down" : "up");
 
+/**
+ * 図の列車の平均の走る速さを「1 km あたりの分」で返す (停車時間は除く)。下へ進む向きを正とし、上へ進む列車は負に数える。
+ * 区間ごとの所要時間と距離を足し合わせるので、長く走る列車ほど重く数える。列車がなければ 0
+ */
+export function runningPace(diagram: Diagram): number {
+  let minutes = 0;
+  let km = 0;
+  for (const t of diagram.trains) {
+    for (let i = 0; i + 1 < t.stops.length; i++) {
+      const [a, b] = [t.stops[i], t.stops[i + 1]];
+      minutes += arrOf(b) - depOf(a);
+      km += diagram.rows[b.row].km - diagram.rows[a.row].km;
+    }
+  }
+  return km !== 0 ? minutes / km : 0;
+}
+
 /** 図の向きごとに、主路線の列車がいちばん多く持つ方向 (rail-directions.json の ID) */
 export function headingDirections(diagram: Diagram): Record<Heading, string | undefined> {
   const counts = { down: new Map<string, number>(), up: new Map<string, number>() };

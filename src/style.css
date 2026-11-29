@@ -551,3 +551,6 @@ header .locate.error {
 .path-picker .transfer {
   color: #666;
 }
+header label.disabled {
+  color: #aaa;
+}
