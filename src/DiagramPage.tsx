@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DiagramView, PAD_BOTTOM, PAD_TOP, type Marker, type TrainHandler, type View } from "./Diagram";
-import { formatTime, shortTypeName, trainTitle, typeColor, typeName } from "./format";
+import { directionName, formatTime, shortTypeName, trainTitle, typeColor, typeName } from "./format";
 import { useTimeAxisGestures } from "./gestures";
 import { type Ride, journeyMarkers, journeyTrains, journeysAfter, journeysBefore } from "./journeys";
 import {
   type Connection,
   type Departure,
   type Diagram,
+  type Heading,
   type Train,
   buildLineDiagram,
   buildSectionDiagram,
   arrOf,
   findConnections,
+  headingDirections,
+  headingOf,
 } from "./model";
 import { type Calendar } from "./mt3d";
 import type { PageSpec } from "./spec";
@@ -40,7 +43,8 @@ function now(): { calendar: Calendar; minutes: number } {
 
 export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }> }) {
   const [calendar, setCalendar] = useState<Calendar>(() => now().calendar);
-  const [diagrams, setDiagrams] = useState<Diagram[]>();
+  const [loaded, setLoaded] = useState<Diagram[]>();
+  const [heading, setHeading] = useState<Heading | "both">("both");
   const [error, setError] = useState<string>();
   const [view, setView] = useState<View>(() => ({ t0: now().minutes - 10, pxPerMin: 8 }));
   const [cursor, setCursor] = useState<number>();
@@ -55,13 +59,32 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
     let alive = true;
     setSelected(undefined);
     build(spec, calendar).then(
-      (d) => alive && setDiagrams(d),
+      (d) => alive && setLoaded(d),
       (e: Error) => alive && setError(e.message),
     );
     return () => {
       alive = false;
     };
   }, [spec, calendar]);
+
+  // 路線図では上り・下りの片方だけを描ける。図ごと差し替えるので、選択中の列車は描き続けるときだけ残す
+  const diagrams = useMemo(
+    () =>
+      heading === "both"
+        ? loaded
+        : loaded?.map((d) => ({ ...d, trains: d.trains.filter((t) => headingOf(t) === heading) })),
+    [loaded, heading],
+  );
+  useEffect(() => {
+    setSelected((s) => {
+      const d = s && diagrams?.find((d) => d.id === s.diagram.id);
+      return d?.trains.includes(s!.train) ? { diagram: d, train: s!.train } : undefined;
+    });
+  }, [diagrams]);
+  const headingNames = useMemo(() => {
+    const d = loaded?.length === 1 && loaded[0].kind === "line" ? headingDirections(loaded[0]) : undefined;
+    return d && { down: d.down ? directionName(d.down) : "下", up: d.up ? directionName(d.up) : "上" };
+  }, [loaded]);
 
   useEffect(() => {
     const el = mainRef.current!;
@@ -182,6 +205,16 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
             </label>
           ))}
         </div>
+        {headingNames && (
+          <div className="calendar">
+            {(["both", "down", "up"] as const).map((h) => (
+              <label key={h}>
+                <input type="radio" checked={heading === h} onChange={() => setHeading(h)} />
+                {h === "both" ? "↑↓両方向" : `${h === "down" ? "↓" : "↑"}${headingNames[h]}`}
+              </label>
+            ))}
+          </div>
+        )}
         <ul className="legend">
           {legend.map((id) => (
             <li key={id}>

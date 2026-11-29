@@ -100,6 +100,21 @@ export interface Diagram {
 export const arrOf = (s: Stop) => (s.arr ?? s.dep)!;
 export const depOf = (s: Stop) => (s.dep ?? s.arr)!;
 
+/** 図の上で列車が進む向き。down は行の番号が増える (図の下へ進む) 向き */
+export type Heading = "down" | "up";
+export const headingOf = (t: Train): Heading => (t.stops[1].row > t.stops[0].row ? "down" : "up");
+
+/** 図の向きごとに、主路線の列車がいちばん多く持つ方向 (rail-directions.json の ID) */
+export function headingDirections(diagram: Diagram): Record<Heading, string | undefined> {
+  const counts = { down: new Map<string, number>(), up: new Map<string, number>() };
+  for (const t of diagram.trains) {
+    const m = counts[headingOf(t)];
+    for (const s of t.stops) if (diagram.main.has(s.railway)) m.set(s.direction, (m.get(s.direction) ?? 0) + 1);
+  }
+  const top = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return { down: top(counts.down), up: top(counts.up) };
+}
+
 const stationName = (id: string) => {
   const s = stationById.get(id);
   return s ? titleOf(s.title) : id;
