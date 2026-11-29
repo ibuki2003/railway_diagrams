@@ -1,0 +1,359 @@
+:root {
+  font-family: system-ui, "Noto Sans JP", sans-serif;
+  font-size: 13px;
+  color: #222;
+  background: #fff;
+}
+body {
+  margin: 0;
+}
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border-bottom: 1px solid #ddd;
+}
+header h1 {
+  font-size: 15px;
+  margin: 0;
+}
+header h1 a {
+  color: inherit;
+  text-decoration: none;
+}
+.page-title {
+  font-weight: bold;
+}
+.station-names .note {
+  font-size: 9px;
+  font-weight: normal;
+  fill: #888;
+}
+
+.home {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px;
+  line-height: 1.6;
+}
+.home h1 {
+  font-size: 20px;
+}
+.home h2 {
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.home ul {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+.home input {
+  font: inherit;
+  width: min(100%, 320px);
+  padding: 4px 6px;
+}
+.home button {
+  font: inherit;
+  margin-left: 4px;
+}
+.home .help {
+  color: #666;
+  font-size: 12px;
+}
+.home .error {
+  color: #b00020;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.legend li {
+  white-space: nowrap;
+}
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 4px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.main-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.main {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  cursor: grab;
+  /* ピンチ・ドラッグは自前で扱う */
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+}
+.main:active {
+  cursor: grabbing;
+}
+.main h2 {
+  font-size: 12px;
+  margin: 6px 0 0 8px;
+  height: 16px;
+}
+.loading {
+  padding: 12px;
+}
+
+.diagram {
+  display: block;
+}
+.diagram text {
+  font-size: 11px;
+  fill: #444;
+}
+.row {
+  stroke: #e4e4e4;
+}
+.row.transfer {
+  stroke: #b9c8e8;
+  stroke-width: 2;
+}
+/* 図に重ねる文字は白縁で線から浮かせる */
+.station-names text,
+.labels text {
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.station-names text.transfer {
+  font-weight: bold;
+  fill: #2a4a9a;
+}
+.labels text {
+  font-weight: bold;
+  fill: #111;
+}
+.labels .stop-time {
+  font-weight: normal;
+  font-size: 10px;
+}
+.tick line {
+  stroke: #f2f2f2;
+}
+.tick.ten line {
+  stroke: #e0e0e0;
+}
+.tick.hour line {
+  stroke: #bbb;
+}
+.cursor {
+  stroke: #f08c00;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+.stop-dot {
+  fill: #111;
+  stroke: #fff;
+  stroke-width: 1;
+  pointer-events: none;
+}
+.marker {
+  fill: none;
+  stroke: #000;
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.train path {
+  fill: none;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.train path.hit {
+  stroke: transparent;
+  stroke-width: 7;
+}
+@media (pointer: coarse) {
+  .train path.hit {
+    stroke-width: 16;
+  }
+}
+.trains.focused .train:not(.selected, .highlighted),
+.end-mark.dim {
+  opacity: 0.25;
+}
+/* 端の丸は線幅よりやや太い程度にとどめる */
+.end-mark {
+  r: 1.6px;
+  stroke-width: 0.8;
+  pointer-events: none;
+}
+.end-mark.through {
+  fill: #fff;
+}
+.end-mark.selected {
+  r: 3px;
+  stroke-width: 1.4;
+}
+.train.selected path:not(.hit) {
+  stroke-width: 3.5;
+}
+/* 乗換先・乗り継ぎの列車 (.highlighted) は太さを変えず、薄くしないだけにして選択列車との差を保つ */
+.train:hover path:not(.hit) {
+  stroke-width: 3;
+}
+
+.hover-info {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #ccc;
+  pointer-events: none;
+}
+
+@media (hover: none) {
+  .hover-info {
+    display: none;
+  }
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 8px 0 12px;
+  border-top: 1px solid #ddd;
+}
+.selection-bar.empty {
+  color: #888;
+}
+.selection-bar .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: bold;
+}
+.selection-bar small {
+  font-weight: normal;
+  color: #888;
+}
+.selection-bar button,
+.train-panel .close {
+  font: inherit;
+  min-width: 32px;
+  min-height: 28px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
+.selection-bar button[aria-pressed="true"] {
+  background: #eef2fa;
+}
+
+.train-panel {
+  width: 300px;
+  overflow-y: auto;
+  border-left: 1px solid #ddd;
+  padding: 8px 12px;
+  background: #fff;
+}
+/* 狭い画面では図を縮めずに全画面で重ねる (App.tsx の NARROW と揃える) */
+@media (max-width: 760px) {
+  .train-panel {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    border: none;
+    z-index: 10;
+  }
+}
+.train-panel h3 {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  font-size: 14px;
+}
+.train-panel .close {
+  margin-left: auto;
+}
+.train-panel .sub {
+  margin: 2px 0 8px;
+  color: #888;
+}
+.train-panel ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.train-panel li {
+  padding: 3px 0;
+  border-bottom: 1px solid #f0f0f0;
+}
+.train-panel .stop {
+  display: flex;
+  justify-content: space-between;
+}
+.train-panel .name {
+  font-weight: bold;
+}
+.connection {
+  display: block;
+  min-height: 28px;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 1px 0 1px 12px;
+  font: inherit;
+  cursor: pointer;
+  color: #333;
+}
+.connection:hover {
+  background: #f3f6fc;
+}
+.connection small {
+  color: #888;
+}
+.journeys h4 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+.journey {
+  padding: 3px 0;
+  border-bottom: 1px solid #f0f0f0;
+}
+.journey .kinds {
+  font-weight: bold;
+}
+.journey .kinds small {
+  font-weight: normal;
+  color: #888;
+}

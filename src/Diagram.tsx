@@ -1,0 +1,374 @@
+import { memo, useMemo } from "react";
+import { formatTime, typeColor } from "./format";
+import { type Diagram, type EndKind, type Stop, type Train, arrOf, depOf } from "./model";
+
+export interface View {
+  /** 左端の時刻 (分) */
+  t0: number;
+  /** 1 分あたりの px */
+  pxPerMin: number;
+}
+
+export interface Marker {
+  row: number;
+  lane: number;
+  time: number;
+  /** 印の横に添える文字 */
+  label?: string;
+  /** 文字を印の下側に置く (上り下りの乗換先が重ならないように) */
+  below?: boolean;
+}
+
+export const PAD_TOP = 22;
+export const PAD_BOTTOM = 10;
+/** 駅名の帯の幅の目安。ここに掛かるラベルは駅名と重なるので出さない */
+const STATION_NAME_WIDTH = 60;
+/** 停車の段 (Stop.lane) 1 つあたりのずれ (px) */
+const LANE_PX = 2.5;
+
+/** 図の主路線以外の区間 (並行・共用する他路線) の線の色 */
+const SUB_COLOR = "#b4b4b4";
+
+/** 区間の線の色。主路線は種別の色、それ以外は灰色 */
+const segmentColor = (diagram: Diagram, s: Stop) => (diagram.main.has(s.railway) ? typeColor(s.type) : SUB_COLOR);
+
+/** 段 0, 1, 2, 3, … を 0, +1, -1, +2, … 段ぶん駅の行から上下にずらす */
+const laneOffset = (lane: number) => LANE_PX * (lane % 2 ? (lane + 1) / 2 : -lane / 2);
+
+interface Props {
+  diagram: Diagram;
+  width: number;
+  pxPerKm: number;
+  view: View;
+  cursor?: number;
+  /** 他の系統と乗り換えられる駅の transferKey */
+  transferKeys: Set<string>;
+  /** どこかで列車が選択されているか (選択中は他の列車を薄くする) */
+  focused: boolean;
+  selected?: Train;
+  highlighted: Set<Train>;
+  markers: Marker[];
+  onHover: TrainHandler;
+  onSelect: TrainHandler;
+}
+
+/** 参照が変わると全列車を描き直すので、安定した関数を渡す */
+export type TrainHandler = (diagram: Diagram, train: Train | undefined) => void;
+
+/** 図の中で分かれていても (環状線の周回など) 同じ列車か */
+const sameTrain = (t: Train, selected?: Train) => !!selected && t.chain === selected.chain;
+
+export function DiagramView(p: Props) {
+  const { diagram, width, pxPerKm, view } = p;
+  const height = PAD_TOP + diagram.rows.at(-1)!.km * pxPerKm + PAD_BOTTOM;
+  const x = (t: number) => (t - view.t0) * view.pxPerMin;
+  const y = (km: number) => PAD_TOP + km * pxPerKm;
+  const rowY = (row: number, lane = 0) => y(diagram.rows[row].km) + laneOffset(lane);
+  const stopY = (s: Stop) => rowY(s.row, s.lane);
+
+  // 目盛り間隔はズームに合わせて変える
+  const tick = [1, 2, 5, 10, 15, 30, 60].find((m) => m * view.pxPerMin >= 8) ?? 60;
+  const label = [5, 10, 15, 30, 60, 120].find((m) => m * view.pxPerMin >= 40) ?? 120;
+  const ticks: number[] = [];
+  for (let t = Math.ceil(view.t0 / tick) * tick; x(t) <= width; t += tick) ticks.push(t);
+
+  // 選択列車 (環状線の周回など、図の中で分かれた同じ列車を含む) の各駅の発着点と時刻、乗換先の発車時刻。
+  // 重なるものは先に置いたほうを残す
+  const tEnd = view.t0 + width / view.pxPerMin;
+  const runs = diagram.trains.filter(
+    (t) => sameTrain(t, p.selected) && depOf(t.stops.at(-1)!) >= view.t0 && arrOf(t.stops[0]) <= tEnd,
+  );
+  // 操作した区間を先に置き、ラベルが重なったときに優先する
+  runs.sort((a, b) => Number(b === p.selected) - Number(a === p.selected));
+  const dots = runs
+    .flatMap((t) => t.stops)
+    .flatMap((s) => {
+      const cy = stopY(s);
+      return s.arr !== undefined && s.dep !== undefined && s.arr !== s.dep
+        ? [
+            { cx: x(s.arr), cy },
+            { cx: x(s.dep), cy },
+          ]
+        : [{ cx: x(arrOf(s)), cy }];
+    });
+  const labels = placeLabels(
+    [
+      ...runs.flatMap((t) =>
+        t.stops.map((s, i, stops): LabelSpec => {
+          const cy = stopY(s);
+          const ax = x(arrOf(s)) - 5;
+          const dx = x(depOf(s)) + 5;
+          // 線が通らない側 (下りなら右上・左下、上りなら右下・左上) を優先する
+          const neighbor = stops[i + 1] ?? stops[i - 1];
+          const down = neighbor.row > s.row === (neighbor === stops[i + 1]);
+          const [ra, rb, la, lb] = [
+            { x: dx, y: cy - 4 },
+            { x: dx, y: cy + 12 },
+            { x: ax, y: cy + 12, end: true },
+            { x: ax, y: cy - 4, end: true },
+          ];
+          return {
+            text: stopTimeText(s),
+            className: "stop-time",
+            positions: down ? [ra, la, rb, lb] : [rb, lb, ra, la],
+          };
+        }),
+      ),
+      ...p.markers.flatMap((m): LabelSpec[] => {
+        if (!m.label) return [];
+        const [above, below] = [
+          { x: x(m.time) + 6, y: rowY(m.row, m.lane) - 5 },
+          { x: x(m.time) + 6, y: rowY(m.row, m.lane) + 12 },
+        ];
+        return [{ text: m.label, positions: m.below ? [below, above] : [above, below] }];
+      }),
+    ],
+    width,
+  );
+
+  return (
+    <svg className="diagram" width={width} height={height}>
+      {diagram.rows.map((r, i) => (
+        <line
+          key={i}
+          className={p.transferKeys.has(r.transferKey) ? "row transfer" : "row"}
+          x1={0}
+          x2={width}
+          y1={y(r.km)}
+          y2={y(r.km)}
+        />
+      ))}
+
+      {ticks.map((t) => (
+        <g key={t} className={t % 60 === 0 ? "tick hour" : t % 10 === 0 ? "tick ten" : "tick"}>
+          <line x1={x(t)} x2={x(t)} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} />
+          {t % label === 0 && (
+            <text x={x(t)} y={PAD_TOP - 8} textAnchor="middle">
+              {formatTime(t)}
+            </text>
+          )}
+        </g>
+      ))}
+
+      <g transform={`translate(${x(0)} ${PAD_TOP}) scale(${view.pxPerMin} ${pxPerKm})`}>
+        <Trains
+          diagram={diagram}
+          laneKm={LANE_PX / pxPerKm}
+          focused={p.focused}
+          selected={p.selected}
+          highlighted={p.highlighted}
+          onHover={p.onHover}
+          onSelect={p.onSelect}
+        />
+      </g>
+
+      <EndMarks
+        diagram={diagram}
+        x={x}
+        y={stopY}
+        width={width}
+        focused={p.focused}
+        selected={p.selected}
+        highlighted={p.highlighted}
+      />
+
+      <g className="labels">
+        {p.markers.map((m, i) => (
+          <circle key={i} className="marker" cx={x(m.time)} cy={rowY(m.row, m.lane)} r={4} />
+        ))}
+        {dots.map((d, i) => (
+          <circle key={i} className="stop-dot" cx={d.cx} cy={d.cy} r={2.5} />
+        ))}
+        {labels.map((l, i) => (
+          <text key={i} className={l.className} x={l.x} y={l.y}>
+            {l.text}
+          </text>
+        ))}
+      </g>
+
+      {p.cursor !== undefined && (
+        <line className="cursor" x1={x(p.cursor)} x2={x(p.cursor)} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} />
+      )}
+
+      {/* 駅名は横に動かしても左端に残るよう、最前面に重ねる */}
+      <g className="station-names">
+        {diagram.rows.map((r, i) => (
+          <text
+            key={i}
+            className={p.transferKeys.has(r.transferKey) ? "transfer" : undefined}
+            x={4}
+            y={y(r.km)}
+            dy="0.35em"
+          >
+            {r.name}
+            {r.note && <tspan className="note"> ({r.note})</tspan>}
+          </text>
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+interface LabelSpec {
+  text: string;
+  className?: string;
+  /**
+   * 置き場所の候補 (優先順)。x, y はベースラインの始点で、end なら x を右端として左へ伸ばす
+   */
+  positions: { x: number; y: number; end?: boolean }[];
+}
+
+interface Label {
+  /** 左端の x とベースラインの y */
+  x: number;
+  y: number;
+  text: string;
+  className?: string;
+}
+
+/** 着発が別なら両方、そうでなければ一方 */
+function stopTimeText(s: Stop) {
+  if (s.arr !== undefined && s.dep !== undefined && s.arr !== s.dep) return `${formatTime(s.arr)}–${formatTime(s.dep)}`;
+  return formatTime(arrOf(s));
+}
+
+/** 文字幅の概算 (11px の和文 / 欧文) */
+const textWidth = (text: string) => [...text].reduce((w, c) => w + (c.charCodeAt(0) < 0x80 ? 6.5 : 11), 0);
+
+/** 候補の位置のうち、画面外・駅名の帯・先に置いたラベルと重ならない最初の位置に置く */
+function placeLabels(specs: LabelSpec[], width: number): Label[] {
+  const placed: { l: Label; x1: number; y0: number }[] = [];
+  for (const spec of specs) {
+    const w = textWidth(spec.text);
+    for (const pos of spec.positions) {
+      const l: Label = { x: pos.end ? pos.x - w : pos.x, y: pos.y, text: spec.text, className: spec.className };
+      const x1 = l.x + w;
+      const y0 = l.y - 11;
+      if (l.x < STATION_NAME_WIDTH || x1 > width) continue;
+      if (placed.some((o) => l.x < o.x1 && o.l.x < x1 && y0 < o.l.y && o.y0 < l.y)) continue;
+      placed.push({ l, x1, y0 });
+      break;
+    }
+  }
+  return placed.map((o) => o.l);
+}
+
+interface EndMarksProps {
+  diagram: Diagram;
+  x: (t: number) => number;
+  y: (s: Stop) => number;
+  width: number;
+  focused: boolean;
+  selected?: Train;
+  highlighted: Set<Train>;
+}
+
+/**
+ * 列車の線の両端に小さな丸を付け、別の列車の線と端が接していても切れ目が分かるようにする。
+ * そこで運行が始まる/終わる (terminal) なら塗りつぶし、図の外へ続く (through) なら白抜き。
+ * 拡大縮小で形が歪まないよう、列車の線とは別に画面座標で描く。
+ */
+function EndMarks({ diagram, x, y, width, focused, selected, highlighted }: EndMarksProps) {
+  const marks: { key: string; cx: number; cy: number; color: string; className: string }[] = [];
+  for (const t of diagram.trains) {
+    const n = t.stops.length;
+    const state = sameTrain(t, selected) ? " selected" : highlighted.has(t) ? " highlighted" : focused ? " dim" : "";
+    const ends: [string, EndKind, Stop, Stop, number][] = [
+      // [位置, 種類, 端の停車, 端の区間の種別を持つ停車, 端の時刻]
+      ["s", t.start, t.stops[0], t.stops[0], arrOf(t.stops[0])],
+      ["e", t.end, t.stops[n - 1], t.stops[n - 2], depOf(t.stops[n - 1])],
+    ];
+    for (const [pos, kind, s, typed, time] of ends) {
+      const cx = x(time);
+      if (cx < -10 || cx > width + 10) continue;
+      marks.push({
+        key: t.id + pos,
+        cx,
+        cy: y(s),
+        color: segmentColor(diagram, typed),
+        className: `end-mark ${kind}${state}`,
+      });
+    }
+  }
+  return (
+    <g className="end-marks">
+      {marks.map((m) => (
+        <circle key={m.key} className={m.className} cx={m.cx} cy={m.cy} stroke={m.color} fill={m.color} />
+      ))}
+    </g>
+  );
+}
+
+interface TrainsProps {
+  diagram: Diagram;
+  /** 停車の段 1 つぶんのずれ (km 単位) */
+  laneKm: number;
+  focused: boolean;
+  selected?: Train;
+  highlighted: Set<Train>;
+  onHover: TrainHandler;
+  onSelect: TrainHandler;
+}
+
+/** 列車の線。座標は (分, km) のまま描き、拡大縮小は親の transform に任せる */
+const Trains = memo(function Trains({
+  diagram,
+  laneKm,
+  focused,
+  selected,
+  highlighted,
+  onHover,
+  onSelect,
+}: TrainsProps) {
+  const paths = useMemo(() => diagram.trains.map((t) => trainPaths(diagram, t, laneKm)), [diagram, laneKm]);
+  return (
+    <g className={focused ? "trains focused" : "trains"}>
+      {paths.map((segs, i) => {
+        const train = diagram.trains[i];
+        const cls = sameTrain(train, selected)
+          ? "train selected"
+          : highlighted.has(train)
+            ? "train highlighted"
+            : "train";
+        return (
+          <g
+            key={train.id}
+            className={cls}
+            onPointerEnter={() => onHover(diagram, train)}
+            onPointerLeave={() => onHover(diagram, undefined)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect(diagram, train);
+            }}
+          >
+            {segs.legs.map((l, j) => (
+              <path key={j} d={l.d} stroke={l.color} />
+            ))}
+            <path className="hit" d={segs.all} />
+          </g>
+        );
+      })}
+    </g>
+  );
+});
+
+/** 種別が変わるところで線を分け、色を変える */
+function trainPaths(diagram: Diagram, train: Train, laneKm: number) {
+  // 停車の線分 (着〜発)。段の分だけ駅の行からずらす
+  const pts = (s: Stop) => {
+    const km = diagram.rows[s.row].km + (laneOffset(s.lane) / LANE_PX) * laneKm;
+    return `${arrOf(s)},${km} ${depOf(s)},${km}`;
+  };
+  const legs: { d: string; color: string }[] = [];
+  let all = "";
+  train.stops.forEach((s, i) => {
+    all += (i === 0 ? "M" : "L") + pts(s);
+    const next = train.stops[i + 1];
+    if (!next) return;
+    const color = segmentColor(diagram, s);
+    const last = legs.at(-1);
+    if (last?.color === color) last.d += ` L${pts(next)}`;
+    else legs.push({ d: `M${pts(s)} L${pts(next)}`, color });
+  });
+  return { legs, all };
+}

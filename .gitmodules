@@ -1,0 +1,4 @@
+[submodule "vendor/mini-tokyo-3d"]
+	path = vendor/mini-tokyo-3d
+	url = https://github.com/nagix/mini-tokyo-3d.git
+	shallow = true
