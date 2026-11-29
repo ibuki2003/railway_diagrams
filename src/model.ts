@@ -8,8 +8,10 @@
 
 import {
   type Calendar,
+  type DepartureRecord,
   type Timetable,
   calendarOf,
+  departuresPath,
   hasTimetable,
   loadTimetables,
   parseTime,
@@ -89,7 +91,7 @@ export interface Diagram {
   rows: Row[];
   trains: Train[];
   /**
-   * 図の駅から図の外へ出ていく発車 (乗換先)。駅を通るすべての路線の時刻表が要るので、
+   * 図の駅から図の外へ出ていく発車 (乗換先)。駅ごとの発車一覧 (plugins/departures.ts が作る) を
    * 必要になったときに読み込む (結果は覚えておく)
    */
   departures: () => Promise<Departure[]>;
@@ -305,29 +307,43 @@ function placeChains(
   return trains;
 }
 
-/**
- * 図に描かない路線 (drawn 以外) の列車が、行のある駅を発車するもの。
- * 次の駅が図にあっても (並行する路線など) 図には描かないので、すべて集める
- */
-function collectDepartures(chains: Chain[], rowOfGroup: RowsOfGroup, drawn: Set<string>): Departure[] {
-  const departures: Departure[] = [];
-  for (const c of chains) {
-    c.stops.forEach((s, i) => {
-      const rows = rowOfGroup.get(s.group);
-      const next = c.stops[i + 1];
-      if (!rows || !next || s.dep === undefined || drawn.has(s.railway)) return;
-      departures.push({
-        row: rows[0],
-        time: s.dep,
-        timetables: c.timetables,
-        railway: s.railway,
-        type: s.type,
-        destination: c.destination,
-        direction: s.direction,
-      });
+/** 乗換グループの駅を発車する列車 (前処理した発車一覧)。同じ一覧を何度も取りにいかないよう覚えておく */
+const departureFiles = new Map<string, Promise<DepartureRecord[]>>();
+function loadDepartures(calendar: Calendar, groupKey: string): Promise<DepartureRecord[]> {
+  const url = import.meta.env.BASE_URL + departuresPath(calendar, encodeURIComponent(groupKey));
+  let p = departureFiles.get(url);
+  if (!p) {
+    p = fetch(url).then((r) => {
+      if (!r.ok) throw new Error(`${url}: ${r.status}`);
+      return r.json();
     });
+    departureFiles.set(url, p);
   }
-  return departures;
+  return p;
+}
+
+/** 図の行の駅を発車する、図に描かない路線 (drawn 以外) の列車 */
+async function collectDepartures(
+  calendar: Calendar,
+  rowOfGroup: RowsOfGroup,
+  drawn: Set<string>,
+): Promise<Departure[]> {
+  const lists = await Promise.all(
+    [...rowOfGroup].map(async ([key, rows]) =>
+      (await loadDepartures(calendar, key))
+        .filter(([, railway]) => !drawn.has(railway))
+        .map(([time, railway, type, direction, destination, timetables]): Departure => ({
+          row: rows[0],
+          time,
+          timetables,
+          railway,
+          type,
+          destination: stationName(destination),
+          direction,
+        })),
+    ),
+  );
+  return lists.flat();
 }
 
 // ---- 路線図 ----
@@ -373,8 +389,7 @@ export async function buildLineDiagram(railwayIds: string[], calendar: Calendar)
   setTransfers(rows, main);
   const rowOfGroup = rowsOfGroup(rows);
 
-  // 図には主路線の列車だけを描く。行のある駅を通る他の路線は乗換先の発車にだけ使うので、後で読み込む
-  const others = new Set(rows.flatMap((r) => railwaysAtGroup(r.transferKey)).filter((r) => !main.has(r)));
+  // 図には主路線の列車だけを描く。行のある駅を通る他の路線は、乗換先の一覧を出すときに駅ごとの発車一覧を読む
   const trains = placeChains(await loadChains(main, calendar), rowOfGroup);
   let departures: Promise<Departure[]> | undefined;
   return {
@@ -383,10 +398,7 @@ export async function buildLineDiagram(railwayIds: string[], calendar: Calendar)
     title: railwayIds.map(railwayName).join("・"),
     rows,
     trains,
-    departures: () =>
-      (departures ??= loadChains([...main, ...others], calendar).then((chains) =>
-        collectDepartures(chains, rowOfGroup, main),
-      )),
+    departures: () => (departures ??= collectDepartures(calendar, rowOfGroup, main)),
     main,
   };
 }

@@ -1,58 +1,17 @@
-// mini-tokyo-3d のデータ (vendor/mini-tokyo-3d/data/, git submodule) の型と読み込み。
-// JSON は上流のものを無変換で置いているので、形式の知識はここに閉じ込める。
+// mini-tokyo-3d のデータ (vendor/mini-tokyo-3d/data/, git submodule) の読み込み。
+// JSON は上流のものをそのまま読む。形式の知識はここと mt3dFormat.ts に閉じ込める。
 
-export type Lang = "ja" | "en";
-export type Title = Partial<Record<Lang, string>>;
-
-export interface Railway {
-  id: string;
-  title: Title;
-  stations: string[];
-  color: string;
-  /** 駅順で進む方向の名前 (Timetable.d と比べる) */
-  ascending?: string;
-  /** 駅順と逆に進む方向の名前 */
-  descending?: string;
-  trainTypes?: { id: string; color?: string; stops: string[] }[];
-}
-
-export interface Station {
-  id: string;
-  railway: string;
-  coord: [number, number];
-  title: Title;
-}
-
-export interface TrainType {
-  id: string;
-  title: Title;
-}
-
-export interface TimetableStop {
-  s: string;
-  a?: string;
-  d?: string;
-}
-
-export interface Timetable {
-  id: string;
-  /** 列車ID (曜日をまたいで共通) */
-  t: string;
-  r: string;
-  /** 列車番号 */
-  n: string;
-  /** 種別 */
-  y: string;
-  d: string;
-  /** 始発駅・終着駅。直通先の路線の駅のときは省かれることがある */
-  os?: string[];
-  ds?: string[];
-  pt?: string[];
-  nt?: string[];
-  tt: TimetableStop[];
-}
-
-export type Calendar = "Weekday" | "SaturdayHoliday";
+export * from "./mt3dFormat";
+import {
+  type Lang,
+  type Railway,
+  type Station,
+  type Timetable,
+  type Title,
+  type TrainType,
+  groupIndex,
+  timetableFileName,
+} from "./mt3dFormat";
 
 const pick = <T>(m: Record<string, T>): T => Object.values(m)[0];
 
@@ -91,7 +50,7 @@ const timetableFiles = import.meta.glob<Timetable[]>("../vendor/mini-tokyo-3d/da
 
 /** 路線ID → 時刻表ファイルのパス (例: "JR-East.Yamanote" → ".../jreast-yamanote.json") */
 const timetablePath = (railwayId: string) =>
-  `../vendor/mini-tokyo-3d/data/train-timetables/${railwayId.toLowerCase().replace(/-/g, "").replace(/\./g, "-")}.json`;
+  `../vendor/mini-tokyo-3d/data/train-timetables/${timetableFileName(railwayId)}`;
 
 /** 時刻表ファイルを置いている路線か */
 export const hasTimetable = (railwayId: string) => timetablePath(railwayId) in timetableFiles;
@@ -99,14 +58,6 @@ export const hasTimetable = (railwayId: string) => timetablePath(railwayId) in t
 /** 上流に時刻表のない路線は undefined */
 export async function loadTimetables(railwayId: string): Promise<Timetable[] | undefined> {
   return timetableFiles[timetablePath(railwayId)]?.();
-}
-
-export const calendarOf = (tt: Timetable): Calendar => tt.id.slice(tt.id.lastIndexOf(".") + 1) as Calendar;
-
-/** "HH:MM" → 分。始発前 (03:00 未満) は前日の続きとして 24 時以降に置く */
-export function parseTime(s: string): number {
-  const m = Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
-  return m < 180 ? m + 1440 : m;
 }
 
 export const titleOf = (t: Title, lang: Lang = "ja") => t[lang] ?? t.en ?? "";
@@ -117,14 +68,7 @@ export const trainTypeById = new Map(trainTypes.map((t) => [t.id, t]));
 export const railDirectionById = new Map(railDirections.map((d) => [d.id, d]));
 
 /** 駅ID → 乗換グループのキー (乗換可能な駅同士で同じ値) */
-export const transferGroupOf = (() => {
-  const m = new Map<string, string>();
-  for (const group of stationGroups) {
-    const key = group[0][0];
-    for (const sub of group) for (const id of sub) m.set(id, key);
-  }
-  return (stationId: string) => m.get(stationId) ?? stationId;
-})();
+export const transferGroupOf = groupIndex(stationGroups);
 
 /** 駅ID → 同一駅扱いの駅同士で同じ値 (乗換グループの内側の配列。線路を共用する駅など) */
 export const sameStationOf = (() => {
