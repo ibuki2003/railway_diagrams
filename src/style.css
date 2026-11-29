@@ -36,6 +36,22 @@ header .swap {
 .page-title {
   font-weight: bold;
 }
+header .locate {
+  font: inherit;
+  padding: 1px 8px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #fff;
+}
+header .locate.ok,
+header .locate.waiting {
+  border-color: #1971c2;
+  color: #1971c2;
+}
+header .locate.error {
+  border-color: #e03131;
+  color: #e03131;
+}
 .station-names .note {
   font-size: 9px;
   font-weight: normal;
@@ -186,6 +202,20 @@ header .swap {
 }
 .tick.hour line {
   stroke: #bbb;
+}
+.now {
+  stroke: #e03131;
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+/* 現在地の駅・駅間。誤差の円内になく最も近いものを挙げたときは薄くする */
+.here {
+  fill: #1971c2;
+  fill-opacity: 0.16;
+  pointer-events: none;
+}
+.here.nearest {
+  fill-opacity: 0.06;
 }
 .cursor {
   stroke: #f08c00;

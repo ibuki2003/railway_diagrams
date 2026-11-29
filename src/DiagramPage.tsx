@@ -17,6 +17,7 @@ import {
   headingOf,
 } from "./model";
 import { type Calendar } from "./mt3d";
+import { locate, useLocation } from "./location";
 import { type PageSpec, reversedPath } from "./spec";
 import { TrainPanel } from "./TrainPanel";
 
@@ -41,6 +42,17 @@ function now(): { calendar: Calendar; minutes: number } {
   return { calendar: day === 0 || day === 6 ? "SaturdayHoliday" : "Weekday", minutes: m < 180 ? m + 1440 : m };
 }
 
+/** 今の時刻 (分、now() と同じ置き方)。30 秒ごとに更新する */
+function useNowMinutes(): number {
+  const get = () => now().minutes + new Date().getSeconds() / 60;
+  const [minutes, setMinutes] = useState(get);
+  useEffect(() => {
+    const id = setInterval(() => setMinutes(get()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  return minutes;
+}
+
 export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }> }) {
   const [calendar, setCalendar] = useState<Calendar>(() => now().calendar);
   const [loaded, setLoaded] = useState<Diagram[]>();
@@ -54,6 +66,10 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
   const [panelOpen, setPanelOpen] = useState(() => !matchMedia(NARROW).matches);
   const [size, setSize] = useState({ width: 800, height: 600 });
   const mainRef = useRef<HTMLDivElement>(null);
+  const nowMinutes = useNowMinutes();
+  const [locating, setLocating] = useState(false);
+  const location = useLocation(locating);
+  const position = location.status === "ok" ? location.position : undefined;
 
   useEffect(() => {
     let alive = true;
@@ -74,6 +90,11 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
         ? loaded
         : loaded?.map((d) => ({ ...d, trains: d.trains.filter((t) => headingOf(t) === heading) })),
     [loaded, heading],
+  );
+  // 現在地は描く列車 (上下の絞り込み後) の駅間から求める
+  const here = useMemo(
+    () => new Map(position ? diagrams?.map((d) => [d, locate(d, position)]) : []),
+    [diagrams, position],
   );
   useEffect(() => {
     setSelected((s) => {
@@ -220,6 +241,15 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
             ))}
           </div>
         )}
+        <button
+          className={`locate ${location.status}`}
+          onClick={() => setLocating((l) => !l)}
+          title={
+            location.status === "error" ? location.message : locating ? "現在地の表示をやめる" : "現在地を図に表示する"
+          }
+        >
+          {location.status === "waiting" ? "現在地…" : location.status === "error" ? "現在地 ×" : "現在地"}
+        </button>
         <ul className="legend">
           {legend.map((id) => (
             <li key={id}>
@@ -247,6 +277,8 @@ export function DiagramPage({ spec }: { spec: Exclude<PageSpec, { kind: "home" }
                   pxPerKm={pxPerKm}
                   view={view}
                   cursor={cursor}
+                  now={nowMinutes}
+                  here={here.get(d)}
                   focused={selected !== undefined}
                   selected={selected?.diagram === d ? selected.train : undefined}
                   highlighted={highlights.get(d)!.trains}

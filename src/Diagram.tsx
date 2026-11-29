@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { formatTime, typeColor } from "./format";
 import { type Diagram, type EndKind, type Stop, type Train, arrOf, depOf, railwayName } from "./model";
+import type { Here } from "./location";
 import { railwayById } from "./mt3d";
 
 export interface View {
@@ -43,6 +44,10 @@ interface Props {
   pxPerKm: number;
   view: View;
   cursor?: number;
+  /** 今の時刻 (分) */
+  now: number;
+  /** 現在地の駅・駅間 */
+  here?: Here;
   /** どこかで列車が選択されているか (選択中は他の列車を薄くする) */
   focused: boolean;
   selected?: Train;
@@ -132,6 +137,21 @@ export function DiagramView(p: Props) {
         <line key={i} className="row" x1={0} x2={width} y1={y(r.km)} y2={y(r.km)} />
       ))}
 
+      {p.here?.spans.map(([a, b]) => {
+        // 駅は行のまわりの細い帯、駅間は 2 駅の行の間の帯
+        const [y0, y1] = a === b ? [rowY(a) - 4, rowY(a) + 4] : [rowY(a), rowY(b)];
+        return (
+          <rect
+            key={`${a},${b}`}
+            className={p.here!.nearest ? "here nearest" : "here"}
+            x={0}
+            width={width}
+            y={y0}
+            height={y1 - y0}
+          />
+        );
+      })}
+
       {ticks.map((t) => (
         <g key={t} className={t % 60 === 0 ? "tick hour" : t % 10 === 0 ? "tick ten" : "tick"}>
           <line x1={x(t)} x2={x(t)} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} />
@@ -178,6 +198,8 @@ export function DiagramView(p: Props) {
           </text>
         ))}
       </g>
+
+      <line className="now" x1={x(p.now)} x2={x(p.now)} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} />
 
       {p.cursor !== undefined && (
         <line className="cursor" x1={x(p.cursor)} x2={x(p.cursor)} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} />
