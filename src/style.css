@@ -347,7 +347,8 @@ header h1 a {
   margin: 2px 0 4px;
 }
 .connections col.time {
-  width: 3.2em;
+  /* 時刻 (10:00 で約 2.9em) + 左の字下げ */
+  width: calc(3.2em + 12px);
 }
 .connections col.wait {
   width: 2.6em;
@@ -396,7 +397,8 @@ header h1 a {
   margin-bottom: 10px;
 }
 .journey col.time {
-  width: 3.6em;
+  /* 「10:00着」(約 3.5em) + 右の余白 */
+  width: calc(3.6em + 4px);
 }
 .journey th {
   text-align: left;
