@@ -250,10 +250,17 @@ function rowsOfGroup(rows: Row[]): RowsOfGroup {
   return m;
 }
 
-/** 駅 a, b の行の組のうち、最も近いもの */
-function nearestPair(a: number[], b: number[]): [number, number] {
-  let best: [number, number] = [a[0], b[0]];
-  for (const x of a) for (const y of b) if (Math.abs(x - y) < Math.abs(best[0] - best[1])) best = [x, y];
+/** 描画できる駅間のうち、行が最も近い組 */
+function nearestPair(a: number[], b: number[], from: ChainStop, canStep: (s: ChainStop, a: number, b: number) => boolean) {
+  let best: [number, number] | undefined;
+  let distance = Infinity;
+  for (const x of a) for (const y of b) {
+    const d = Math.abs(x - y);
+    if (d < distance && canStep(from, x, y)) {
+      best = [x, y];
+      distance = d;
+    }
+  }
   return best;
 }
 
@@ -288,36 +295,31 @@ function placeChains(
       }
       run = [];
     };
-    c.stops.forEach((s, i) => {
-      const rows = rowOfGroup.get(s.group);
-      if (rows === undefined) {
-        flush(i - 1);
-        return;
+    const stop = (s: ChainStop, row: number): Stop => ({
+      row,
+      arr: s.arr,
+      dep: s.dep,
+      type: s.type,
+      railway: s.railway,
+      direction: s.direction,
+      lane: 0,
+    });
+    for (let i = 0; i + 1 < c.stops.length; i++) {
+      const [s, next] = [c.stops[i], c.stops[i + 1]];
+      const a = rowOfGroup.get(s.group);
+      const b = rowOfGroup.get(next.group);
+      const pair = a && b && nearestPair(a, b, s, canStep);
+      if (!pair) {
+        flush(i);
+        continue;
       }
-      const next = c.stops[i + 1];
-      const nextRows = next && rowOfGroup.get(next.group);
-      /** 次の駅へ出る行 */
-      const out = nextRows ? nearestPair(rows, nextRows)[0] : undefined;
-      const prev = run.at(-1);
-      const row = prev ? nearestPair([prev.row], rows)[1] : (out ?? rows[0]);
-      if (prev && !canStep(c.stops[i - 1], prev.row, row)) flush(i - 1);
-      if (run.length === 0) runStart = i;
-      const stop = (row: number): Stop => ({
-        row,
-        arr: s.arr,
-        dep: s.dep,
-        type: s.type,
-        railway: s.railway,
-        direction: s.direction,
-        lane: 0,
-      });
-      run.push(stop(row));
-      if (out !== undefined && out !== row) {
+      if (run.at(-1)?.row !== pair[0]) {
         flush(i);
         runStart = i;
-        run.push(stop(out));
+        run.push(stop(s, pair[0]));
       }
-    });
+      run.push(stop(next, pair[1]));
+    }
     flush(c.stops.length - 1);
   }
   assignLanes(trains);
@@ -563,11 +565,7 @@ export async function buildSectionDiagram(legs: Leg[], calendar: Calendar): Prom
     });
     ranges.push([first, rows.length - 1]);
   }
-  const rowOfGroup: RowsOfGroup = new Map();
-  rows.forEach((r, i) => {
-    if (rowOfGroup.has(r.transferKey)) throw new Error(`${r.name} を 2 回通る経路は描けません`);
-    rowOfGroup.set(r.transferKey, [i]);
-  });
+  const rowOfGroup = rowsOfGroup(rows);
 
   // 行ごとに走らせる路線
   const allowedAt = rows.map(() => new Set<string>());
