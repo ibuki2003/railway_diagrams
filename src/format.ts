@@ -1,4 +1,4 @@
-import type { Train } from "./model";
+import { type Stop, type Train, railwayName } from "./model";
 import { railDirectionById, railwayById, titleOf, trainTypeById } from "./mt3d";
 
 export const formatTime = (m: number) => {
@@ -55,3 +55,9 @@ export function typeColor(typeId: string): string {
 }
 
 export const trainTitle = (train: Train) => `${typeName(train.stops[0].type)} ${train.destination}行`;
+
+/** 乗車区間を走る路線。降車駅から先の路線は含めない */
+export function rideRailwayNames(stops: Stop[], board = 0, alight = stops.length - 1) {
+  const railways = new Set(stops.slice(board, alight).map((s) => s.railway));
+  return [...railways].map(railwayName).join(" → ");
+}

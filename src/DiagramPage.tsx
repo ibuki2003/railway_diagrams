@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DiagramView, PAD_BOTTOM, PAD_TOP, type Marker, type TrainHandler, type View } from "./Diagram";
-import { directionName, formatTime, shortTypeName, trainTitle, typeColor, typeName } from "./format";
+import { directionName, formatTime, rideRailwayNames, shortTypeName, trainTitle, typeColor, typeName } from "./format";
 import { useTimeAxisGestures } from "./gestures";
 import { type Ride, journeyMarkers, journeyTrains, journeysAfter, journeysBefore } from "./journeys";
 import {
@@ -381,6 +381,7 @@ function SelectionBar({ selected, panelOpen, onTogglePanel, onClear }: Selection
         <small>
           {selected.diagram.rows[first.row].name} {formatTime(first.dep!)}発
         </small>
+        {selected.diagram.kind === "section" && <small className="ride-railways">{rideRailwayNames(train.stops)}</small>}
       </span>
       <button onClick={onTogglePanel} aria-pressed={panelOpen}>
         {panelOpen ? "一覧を閉じる" : "一覧"}

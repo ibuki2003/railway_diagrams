@@ -358,6 +358,12 @@ header .locate.error {
   margin: 2px 0 8px;
   color: #888;
 }
+.selection-bar .ride-railways,
+.train-panel .ride-railways {
+  display: block;
+  color: #555;
+  white-space: normal;
+}
 .train-panel ol {
   list-style: none;
   margin: 0;

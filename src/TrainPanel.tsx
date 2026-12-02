@@ -1,5 +1,5 @@
 import type { TrainRef } from "./DiagramPage";
-import { directionName, formatTime, trainTitle, typeColor, typeName } from "./format";
+import { directionName, formatTime, rideRailwayNames, trainTitle, typeColor, typeName } from "./format";
 import type { Journey, Ride } from "./journeys";
 import { type Connection, type Diagram, type Stop, arrOf, railwayName } from "./model";
 import { railwayById } from "./mt3d";
@@ -27,6 +27,9 @@ export function TrainPanel({ selected, connections, journeys, onSelectConnection
         </button>
       </h3>
       <p className="sub">
+        {diagram.kind === "section" && (
+          <span className="ride-railways">{rideRailwayNames(train.stops)}</span>
+        )}
         {train.origin}発 / {train.number}
       </p>
       <ol>
@@ -164,6 +167,7 @@ function JourneyList({ title, journeys, diagram, onSelectRide }: JourneyListProp
                     {arrOf(a) - b.dep!}分
                   </td>
                   <td style={{ borderLeftColor: typeColor(b.type) }}>
+                    <span className="ride-railways">{rideRailwayNames(r.train.stops, r.board, r.alight)}</span>
                     {typeName(b.type)} {r.train.destination}行
                   </td>
                 </tr>,
