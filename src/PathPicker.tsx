@@ -39,12 +39,28 @@ const transferName = (group: string, fromRailway: string, toRailway: string) => 
   );
 };
 
+type Choice = { route: Route } | { from: string; to: string; directRailways: string[] };
+
 /** 経路の区間ごと (入力した駅から次の駅まで) の候補と、選んだ候補 */
 interface Segment {
   from: string;
   to: string;
-  routes: Route[];
+  choices: Choice[];
   chosen: number;
+}
+
+function routeChoices(routes: Route[]): Choice[] {
+  // 同名の別駅を結ぶ候補は混ぜず、両端の乗換グループが一致する直通候補だけをまとめる
+  const direct = new Map<string, { from: string; to: string; directRailways: string[] }>();
+  for (const { rides } of routes) {
+    if (rides.length !== 1) continue;
+    const { from, to, railway } = rides[0];
+    const key = `${from}>${to}`;
+    const choice = direct.get(key) ?? { from, to, directRailways: [] };
+    choice.directRailways.push(railway);
+    direct.set(key, choice);
+  }
+  return [...routes.map((route) => ({ route })), ...[...direct.values()].filter((c) => c.directRailways.length >= 2)];
 }
 
 /** カーソルのある語 (区切りで挟まれた範囲) */
@@ -77,17 +93,21 @@ export function PathPicker() {
     for (let i = 0; i + 1 < names.length; i++) {
       const routes = searchRoutes(groups[i], groups[i + 1]);
       if (routes.length === 0) return setError(`${names[i]} から ${names[i + 1]} への経路が見つかりません`);
-      result.push({ from: names[i], to: names[i + 1], routes, chosen: 0 });
+      result.push({ from: names[i], to: names[i + 1], choices: routeChoices(routes), chosen: 0 });
     }
     setSegments(result);
   };
 
-  // 選んだ候補をつないで ?path= にする。区間の境目の駅は、前の区間で降りる駅を使う
+  // 選んだ候補をつないで ?path= にする。路線指定なしの区間には駅だけを書く
+  const selected = segments?.map((s) => s.choices[s.chosen]);
+  const last = selected?.at(-1);
   const href =
-    segments &&
+    selected && last &&
     formatPath([
-      ...segments.flatMap((s) => s.routes[s.chosen].rides.map((r) => ({ group: r.from, railways: [r.railway] }))),
-      { group: segments.at(-1)!.routes[segments.at(-1)!.chosen].rides.at(-1)!.to },
+      ...selected.flatMap((c): { group: string; railways?: string[] }[] =>
+        "route" in c ? c.route.rides.map((r) => ({ group: r.from, railways: [r.railway] })) : [{ group: c.from }],
+      ),
+      { group: "route" in last ? last.route.rides.at(-1)!.to : last.to },
     ]);
 
   return (
@@ -119,14 +139,18 @@ export function PathPicker() {
           <legend>
             {seg.from} → {seg.to}
           </legend>
-          {seg.routes.map((r, k) => (
+          {seg.choices.map((c, k) => (
             <label key={k}>
               <input
                 type="radio"
                 checked={seg.chosen === k}
                 onChange={() => setSegments(segments.map((s, j) => (j === i ? { ...s, chosen: k } : s)))}
               />
-              <RouteLabel route={r} />
+              {"route" in c ? <RouteLabel route={c.route} /> : (
+                <span className="route">
+                  路線指定なし <small>{c.directRailways.map(railwayName).join("・")}</small>
+                </span>
+              )}
             </label>
           ))}
         </fieldset>
