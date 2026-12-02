@@ -138,6 +138,8 @@ const stationName = (id: string) => {
   const s = stationById.get(id);
   return s ? titleOf(s.title) : id;
 };
+export const stationNames = (ids: string[]) => [...new Set(ids.map(stationName))].join(" / ");
+
 export const railwayName = (id: string) => {
   const r = railwayById.get(id);
   return r ? titleOf(r.title) : id;
@@ -494,14 +496,18 @@ function layoutLeg(leg: Leg, chains: Chain[]): { rows: Row[]; railways: Set<stri
   }
   if (pieces.length === 0) throw new Error(`${stationName(leg.from)} → ${stationName(leg.to)} を走る列車がありません`);
 
-  const routes = new Map<string, { stations: string[]; progress: number[]; km: number }>();
+  const routes = new Map<string, { stations: Set<string>[]; progress: number[]; km: number }>();
   for (const p of pieces) {
     const key = p.route.map(transferGroupOf).join(">");
-    if (routes.has(key)) continue;
+    const existing = routes.get(key);
+    if (existing) {
+      p.route.forEach((id, k) => existing.stations[k].add(id));
+      continue;
+    }
     const cum = [0];
     for (let k = 1; k < p.route.length; k++) cum.push(cum[k - 1] + distanceKm(p.route[k - 1], p.route[k]));
     const km = cum.at(-1)!;
-    routes.set(key, { stations: p.route, progress: cum.map((c) => (km > 0 ? c / km : 0)), km });
+    routes.set(key, { stations: p.route.map((id) => new Set([id])), progress: cum.map((c) => (km > 0 ? c / km : 0)), km });
   }
   const shortest = Math.min(...[...routes.values()].map((r) => r.km));
   for (const [key, r] of routes) if (r.km > shortest * MAX_DETOUR) routes.delete(key);
@@ -515,21 +521,21 @@ function layoutLeg(leg: Leg, chains: Chain[]): { rows: Row[]; railways: Set<stri
   const meanKm = [...routes.values()].reduce((s, r) => s + r.km, 0) / routes.size;
   const byGroup = new Map<string, { ids: string[]; progress: number[] }>();
   for (const r of routes.values()) {
-    r.stations.forEach((id, k) => {
-      const g = transferGroupOf(id);
+    r.stations.forEach((ids, k) => {
+      const g = transferGroupOf(ids.values().next().value!);
       const e = byGroup.get(g) ?? { ids: [], progress: [] };
-      e.ids.push(id);
+      e.ids.push(...ids);
       e.progress.push(r.progress[k]);
       byGroup.set(g, e);
     });
   }
   const rows: Row[] = [...byGroup]
     .map(([key, e]) => {
-      const onAll = e.ids.length >= routes.size;
+      const onAll = e.progress.length >= routes.size;
       const names = [...new Set(e.ids.map((id) => stationById.get(id)!.railway))].map(railwayName);
       return {
         stationIds: [...new Set(e.ids)],
-        name: stationName(e.ids[0]),
+        name: stationNames(e.ids),
         note: onAll ? undefined : names.join("・"),
         km: (e.progress.reduce((s, x) => s + x, 0) / e.progress.length) * meanKm,
         transferKey: key,
@@ -560,7 +566,10 @@ export async function buildSectionDiagram(legs: Leg[], calendar: Calendar): Prom
     const first = rows.length;
     legRows.forEach((r, k) => {
       const row = { ...r, km: r.km + offset };
-      if (k === 0 && head) row.stationIds = [...new Set([...head.stationIds, ...r.stationIds])];
+      if (k === 0 && head) {
+        row.stationIds = [...new Set([...head.stationIds, ...r.stationIds])];
+        row.name = stationNames(row.stationIds);
+      }
       rows.push(row);
     });
     ranges.push([first, rows.length - 1]);
@@ -602,7 +611,7 @@ export async function buildSectionDiagram(legs: Leg[], calendar: Calendar): Prom
     for (let r = a; r <= b; r++) if (!allowedAt[r].has(s.railway)) return false;
     return true;
   });
-  const names = [legs[0].from, ...legs.map((l) => l.to)].map(stationName);
+  const names = [rows[0].name, ...ranges.map(([, end]) => rows[end].name)];
   return {
     kind: "section",
     id: `section:${legs.map((l) => `${l.from}>${l.to}:${l.railways?.join("_") ?? ""}`).join("|")}`,

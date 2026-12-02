@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { type ComboOption, ComboInput, matchByName } from "./ComboInput";
-import { railwayName } from "./model";
-import { railwayById, stationById, stations, titleOf } from "./mt3d";
+import { railwayName, stationNames } from "./model";
+import { railwayById, stationById, stations, stationsInGroup, titleOf } from "./mt3d";
 import { type Route, searchRoutes } from "./routeSearch";
 import { formatPath, stationGroupsByName } from "./spec";
 
@@ -32,7 +32,12 @@ const stationOptions: (ComboOption & { names: string[]; rank: number })[] = (() 
   });
 })();
 
-const groupName = (g: string) => titleOf(stationById.get(g)!.title);
+const transferName = (group: string, fromRailway: string, toRailway: string) => {
+  const ids = stationsInGroup(group);
+  return stationNames(
+    [fromRailway, toRailway].flatMap((railway) => ids.filter((id) => stationById.get(id)?.railway === railway)),
+  );
+};
 
 /** 経路の区間ごと (入力した駅から次の駅まで) の候補と、選んだ候補 */
 interface Segment {
@@ -140,7 +145,7 @@ function RouteLabel({ route }: { route: Route }) {
     <span className="route">
       {route.rides.map((r, i) => (
         <span key={i}>
-          {i > 0 && <span className="transfer"> → {groupName(r.from)} → </span>}
+          {i > 0 && <span className="transfer"> → {transferName(r.from, route.rides[i - 1].railway, r.railway)} → </span>}
           <span className="swatch" style={{ background: railwayById.get(r.railway)?.color }} />
           {railwayName(r.railway)}
         </span>
